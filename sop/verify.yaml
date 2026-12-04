@@ -36,12 +36,12 @@ steps:
     timeout_s: 30
 
   - id: verify-avatar-files
-    title: 模型与依赖 js 齐全
+    title: 大肥鱼模型（本地导入）与依赖 js 齐全
     run: |
       $need = @(
-        "avatar\model\WhaleMaid_v04\whale-maid-facial-v02.model3.json",
-        "avatar\model\WhaleMaid_v04\whale-maid-facial-v02.moc3",
-        "avatar\model\WhaleMaid_v04\whale-maid-facial-v02.4096\texture_00.png",
+        "avatar\model\DaFeiYu\大肥鱼.web.model3.json",
+        "avatar\model\DaFeiYu\大肥鱼.moc3",
+        "avatar\model\DaFeiYu\大肥鱼.4096\texture_00.png",
         "avatar\vendor\pixi.min.js",
         "avatar\vendor\cubism4.min.js",
         "avatar\vendor\live2dcubismcore.min.js"
@@ -49,7 +49,7 @@ steps:
       $missing = $need | Where-Object { -not (Test-Path $_) }
       if ($missing) { "FAIL: " + ($missing -join ", ") } else { "OK: avatar assets complete" }
     expect: "OK: avatar assets complete"
-    on_fail: "重新 clone（Git LFS 拉全）；不要用占位文件。"
+    on_fail: "模型不在仓库里：按 AGENTS.md S1.5 跑 scripts\import_model.ps1 导入（作者条款禁止重新分发）；导入后重跑本步。"
     timeout_s: 30
 
   - id: verify-avatar-state

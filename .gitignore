@@ -15,6 +15,10 @@ __pycache__/
 venv/
 .pytest_cache/
 
+# ── 第三方 Live2D 模型（作者禁止重新分发，只保留说明）──────────
+avatar/model/DaFeiYu/*
+!avatar/model/DaFeiYu/README.md
+
 # ── 系统垃圾 ───────────────────────────────────────────────
 .DS_Store
 Thumbs.db

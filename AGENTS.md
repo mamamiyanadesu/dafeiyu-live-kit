@@ -14,7 +14,7 @@
 
 1. 在仓库根跑通 `scripts/install.ps1`，生成 `.venv` 和 `secrets.toml`；
 2. 填好密钥后，`scripts/check_env.py` **没有 FAIL**（SKIP 可以）；
-3. 形象页能看到 `WhaleMaid_v04`，`demo_say.py` 能让嘴动 + 出气泡；
+3. 形象页能看到 `DeepSeek-chan（大肥鱼）`，`demo_say.py` 能让嘴动 + 出气泡；
 4. `chat_daemon.py` 能连上房间 **11235120**，收到弹幕、生成回复、出声；
 5. OBS 能采到透明形象与 TTS 声音，画面有常驻 AI 标识。
 
@@ -113,6 +113,51 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 | 中文路径 / 杀软导致 venv 建不起来 | `install.ps1` 会自动回退到 `--without-pip + ensurepip`；仍失败就把仓库移到纯英文路径（如 `C:\dafeiyu-live-kit`）再跑 |
 | 脚本被策略拦 | 用上面的 `-ExecutionPolicy Bypass -File` 形式 |
 | `secrets.toml 已存在，不覆盖` | 正常；不要删，直接编辑它 |
+
+---
+
+### S1.5 · 导入大肥鱼模型（必须，手动一次）
+
+**目的**：Live2D 形象用的是 **DeepSeek-chan（大肥鱼）**。模型作者的使用须知明确
+**禁止重新分发完整模型文件**，所以模型不在仓库里，必须从作者发布页获取后本地导入。
+
+**来源**：B 站 **BV1KmxY66EZ3**（作者神宫凉子；工房 0.1 / 群公告网盘）。
+原画/拆分：神宫凉子；Live2D 建模：霓虹猫_NeonNeko。
+
+**前提**：已经下载并完整解压模型包；文件夹里能看到 `大肥鱼.model3.json`；
+或者本机已经装了大肥鱼桌宠插件（`%USERPROFILE%\大肥鱼插件\model\DeepSeek`）。
+
+```powershell
+# 从解压目录导入
+powershell -ExecutionPolicy Bypass -File .\scripts\import_model.ps1 -Source "解压后的模型文件夹"
+
+# 或从已装的桌宠插件导入
+powershell -ExecutionPolicy Bypass -File .\scripts\import_model.ps1 -Source "$env:USERPROFILE\大肥鱼插件\model\DeepSeek"
+```
+
+**预期**：
+
+```
+[..] 从 ... 复制模型到 ...\avatar\model\DaFeiYu
+[OK] ...\avatar\model\DaFeiYu\大肥鱼.web.model3.json
+[OK] ...\avatar\model\DaFeiYu\web\普通.exp3.json
+[OK] 模型已导入
+```
+
+同时 `avatar/model/DaFeiYu/` 里应有 `大肥鱼.moc3`、`大肥鱼.4096\texture_00..04.png`、
+`Animation\IDLE.motion3.json`、`Exp3\*.exp3.json`。
+
+**失败分支**：
+
+| 现象 | 处理 |
+|---|---|
+| 没找到模型文件夹 | 先按上方来源下载；不要从别的仓库/网盘转存模型，也不要把模型提交到本仓库 |
+| 脚本说没有 `大肥鱼.model3.json` | 选错目录了（选到解压包的上级或子目录），重选 |
+| 生成 web model3 失败 | 用 `.venv\Scripts\python.exe tools\make_web_model.py` 手动跑，看 traceback |
+| 模型能导入但页面 404 | 检查 `config/live.json` 的 `avatar.model` 是否为 `/avatar/model/DaFeiYu/大肥鱼.web.model3.json` |
+| 磁盘/权限 | 确认仓库目录可写，模型总共约 63MB |
+
+> 模型文件已在 `.gitignore` 中；`git status` 不应出现模型文件。公开内容请保留署名。
 
 ---
 
@@ -258,7 +303,7 @@ http://127.0.0.1:8791/avatar/index.html?bridge=1
 **预期**：
 
 - 终端打印 `[avatar] 服务目录: ...` 和页面地址；
-- 浏览器看到鲸鱼女仆，待机有呼吸/轻微摆动；
+- 浏览器看到 **DeepSeek-chan（大肥鱼）**，待机有呼吸/轻微摆动；
 - 背景透明（深色背景下不出现大白底）。
 
 **失败分支**：
@@ -266,8 +311,9 @@ http://127.0.0.1:8791/avatar/index.html?bridge=1
 | 现象 | 处理 |
 |---|---|
 | `端口 8791 起不来` | 已有旧服务：`netstat -ano | findstr :8791` 找 PID，确认是旧的 python 后 `taskkill /PID <PID> /F`；或 `$env:LIVE2D_PORT="8792"` 换端口（页面端口同步改） |
-| 页面「模型加载失败」/白屏 | 不要双击 `index.html`；必须通过 `serve.py` 的 HTTP |
-| 模型 404 | 确认 `avatar/model/WhaleMaid_v04/whale-maid-facial-v02.model3.json`、`.moc3` 和 `avatar/vendor/*.js` 存在 |
+| 页面「模型加载失败」/白屏 | 不要双击 `index.html`；必须通过 `serve.py` 的 HTTP；确认 S1.5 已经导入模型 |
+| 模型 404 | 确认 `avatar/model/DaFeiYu/大肥鱼.web.model3.json`、`大肥鱼.moc3`、`大肥鱼.4096/texture_*.png` 和 `avatar/vendor/*.js` 存在；缺模型回 S1.5 |
+| 有模型但没表情按钮 | web model3 没生成：跑 `tools\make_web_model.py`（或重新跑 S1.5 的导入脚本） |
 | 改了代码没变化 | `Ctrl+Shift+R` 强刷 |
 
 ---
@@ -552,7 +598,8 @@ notepad config\persona.md
 
 ### 形象
 
-- [ ] `run_avatar.ps1` 起服务；页面能看到 WhaleMaid_v04
+- [ ] S1.5 已导入模型：`avatar/model/DaFeiYu/大肥鱼.web.model3.json` 存在
+- [ ] `run_avatar.ps1` 起服务；页面能看到 DeepSeek-chan（大肥鱼）
 - [ ] `avatar/demo_say.py "..."` 嘴动 + 气泡 + `state.json` 更新
 - [ ] OBS 浏览器源 `?obs=1&bridge=1`，720×900，透明
 

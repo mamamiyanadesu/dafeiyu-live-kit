@@ -176,10 +176,14 @@ if (Test-Path $secrets) {
 
 Write-Host ""
 Write-Host "下一步："
-Write-Host "  1. 填密钥：notepad secrets.toml   （DEEPSEEK_API_KEY / DOUBAO_API_KEY，可选 B 站登录态）"
-Write-Host "  2. 体检：  .venv\Scripts\python.exe scripts\check_env.py"
-Write-Host "  3. 形象：  scripts\run_avatar.ps1"
-Write-Host "  4. 弹幕：  scripts\run_chat.ps1"
+Write-Host "  1. 导入大肥鱼模型（必须一次）："
+Write-Host "     先从 B 站 BV1KmxY66EZ3 下载并解压，再运行："
+Write-Host "     powershell -ExecutionPolicy Bypass -File .\scripts\import_model.ps1 -Source `"模型文件夹`""
+Write-Host "     或：-Source `"$env:USERPROFILE\大肥鱼插件\model\DeepSeek`""
+Write-Host "  2. 填密钥：notepad secrets.toml   （DEEPSEEK_API_KEY / DOUBAO_API_KEY，可选 B 站登录态）"
+Write-Host "  3. 体检：  .venv\Scripts\python.exe scripts\check_env.py"
+Write-Host "  4. 形象：  scripts\run_avatar.ps1"
+Write-Host "  5. 弹幕：  scripts\run_chat.ps1"
 Write-Host ""
 Write-Host "提醒：画面请常驻 AI 标识，并保留真人接管能力。"
 

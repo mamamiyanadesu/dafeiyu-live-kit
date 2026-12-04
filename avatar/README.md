@@ -1,21 +1,47 @@
-# 鲸鱼女仆 · Live2D 网页播放器
+# 大肥鱼（DeepSeek-chan）· Live2D 网页播放器
 
-把 `WhaleMaid_v04` 这个 Live2D 模型接上**声音驱动口型 + 六种表情 + 待机动作 + 嘴边字幕气泡**，
+把 **DeepSeek-chan（大肥鱼）** 这个 Live2D 模型接上**声音驱动口型 + 六种表情 + 待机动作 + 嘴边字幕气泡**，
 在浏览器里跑，OBS 可以直接把它当浏览器源。整个目录不依赖机器人进程，也不需要任何密钥。
+
+> 模型文件**不随仓库分发**（作者使用须知禁止重新分发完整模型文件）。
+> 第一次使用先看下面的「导入模型」；确认本地已有 `avatar/model/DaFeiYu/大肥鱼.web.model3.json` 再启动。
 
 ```
 avatar/
-├── index.html          # 播放器页面（pixi + cubism4）
-├── serve.py            # 本地静态服务器（根=仓库根，端口 8791）
-├── start.cmd           # 一键启动：起服务并打开浏览器
-├── demo_say.py         # 命令行写 state.json，演示「气泡 + 口型」
-├── state.json          # 机器人/演示脚本写给页面读的状态
-├── model/WhaleMaid_v04/  # 模型：moc3 + 4096 贴图 + 动作 + 表情 + 物理
-├── vendor/             # pixi.min.js / cubism4.min.js / live2dcubismcore.min.js
-├── expressions.png     # 六种表情预览
-├── preview_bubble.png  # 气泡预览
-└── preview_dark.png    # 深色背景预览
+├── index.html            # 播放器页面（pixi + cubism4）
+├── serve.py              # 本地静态服务器（根=仓库根，端口 8791）
+├── start.cmd             # 一键启动：起服务并打开浏览器
+├── demo_say.py           # 命令行写 state.json，演示「气泡 + 口型」
+├── state.json            # 机器人/演示脚本写给页面读的状态
+├── model/DaFeiYu/        # 模型（本地导入，gitignore）：moc3 + 5 张 4096 贴图 + 动作 + 表情 + 物理
+│   └── 大肥鱼.web.model3.json   # import_model.ps1 生成的网页版 model3（不修改原文件）
+├── vendor/               # pixi.min.js / cubism4.min.js / live2dcubismcore.min.js
+└── preview.png           # 实际渲染预览（带嘴边字幕）
 ```
+
+## 导入模型（第一次必做）
+
+模型来源：B 站 **BV1KmxY66EZ3**（作者 **神宫凉子**；原画/拆分：神宫凉子，Live2D 建模：霓虹猫_NeonNeko）。
+从工房 0.1 / 群公告网盘下载并解压后，在仓库根执行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\import_model.ps1 -Source "解压后的模型文件夹"
+```
+
+例如你的桌宠插件里已经有模型：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\import_model.ps1 -Source "$env:USERPROFILE\大肥鱼插件\model\DeepSeek"
+```
+
+脚本会：
+
+1. 把模型复制到 `avatar/model/DaFeiYu/`；
+2. 生成网页播放器用的 `大肥鱼.web.model3.json`（原 `大肥鱼.model3.json` 不动）；
+3. 生成 `web/普通.exp3.json`（空表情，用于「普通/恢复」）；
+4. 打印署名和条款摘要。
+
+`avatar/model/DaFeiYu/` 已在 `.gitignore` 里，**不会提交模型文件**。公开使用请保留署名。
 
 ## 启动
 
@@ -38,7 +64,7 @@ http://127.0.0.1:8791/avatar/index.html
 > ⚠️ **不要直接双击 `index.html`**。模型（moc3 / 贴图 / 动作）是页面用 `fetch` 读的，
 > `file://` 会被浏览器跨域策略拦掉，只会看到「模型加载失败」。
 >
-> 第一次加载约 2~4 秒（贴图 4096、moc3 约 2MB），之后走浏览器缓存。
+> 首次加载约 3~6 秒（5 张 4096 贴图、moc3 约 16MB），之后走浏览器缓存。
 >
 > 改了页面文件后用 `Ctrl+Shift+R` 强刷；OBS 里右键浏览器源 →「刷新页面」。
 >
@@ -56,7 +82,7 @@ http://127.0.0.1:8791/avatar/index.html
 | 滚轮 | 缩放 |
 | `1` ~ `6` | 切表情：委屈 / 生气 / 惊讶 / 普通 / 开心闭眼笑 / 害羞 |
 | `0` 或 `Esc` | 恢复默认表情 |
-| `A` | 自动表情开关（说话时不会乱切） |
+| `A` | 自动表情开关（接上 AI 后会自动关掉，避免盖掉 bot 的表情） |
 | `L` | 口型开关 |
 | `T` | 试字幕：放一句样例，看气泡 + 口型 |
 | `I` | 换一个待机动作 |
@@ -84,7 +110,7 @@ http://127.0.0.1:8791/avatar/index.html
 {
   "level": 0.0,       // 0~1 的口型开合（机器人按 TTS 音量包络写）
   "emotion": "",      // 表情名：委屈/生气/惊讶/普通/开心闭眼笑/害羞，空=不改
-  "motion": "",       // 动作组：Idle / Nod / Shake，空=不改
+  "motion": "",       // 动作组：Idle，空=不改
   "text": "",         // 嘴边气泡的台词，空=收起
   "seq": 0,           // 第几句；变了才算新的一句
   "ts": 0             // Unix 秒；超过 6 秒没更新认为是机器人挂了，会收气泡
@@ -94,7 +120,7 @@ http://127.0.0.1:8791/avatar/index.html
 - 机器人侧用 `bot/avatar_bridge.py` 写这个文件（默认写到 `<仓库根>/avatar/state.json`）；
 - 状态文件由 `serve.py` 以 `Cache-Control: no-store` 返回，读到的永远是新的；
 - `state.json` 的 `text` 字段决定气泡内容，**没有文字来源就不会凭空出字幕**；
-- 不接机器人也能手动演示：见下一节。
+- 接上 AI 后自动表情关闭，表情只跟 `state.json` 的 `emotion` 走。
 
 ## 不接机器人，手动演示
 
@@ -118,13 +144,16 @@ python avatar/demo_say.py --emotion 开心闭眼笑 --hold 6 "谢谢大肥鱼的
 | `?bridge=1` | 轮询 `state.json`，由机器人驱动口型/表情/字幕 |
 | `?say=台词` | 预览嘴边气泡（不接机器人） |
 | `?mouth=0..1` | 固定口型开合（方便截图核对） |
-| `?exp=0..5` | 固定表情（按模型表情顺序） |
-| `?motion=0..3` | 指定待机动作 |
-| `?model=/路径/model3.json` | 换别的模型 |
+| `?emotion=名字` / `?exp=0..5` | 固定表情（名字或序号） |
+| `?motion=0` | 指定待机动作 |
+| `?model=/路径/model3.json` | 换别的模型（优先级高于 config/live.json） |
 | `?bubble=off/left/right` | 关掉气泡 / 固定放左边 / 固定放右边 |
 | `?auto=0` | 关闭自动表情 |
 | `?gain=1.6` | 口型增益（默认 1.0） |
 | `?debug=1` | 左上角调试面板 |
+
+页面默认模型来自 `config/live.json` 的 `avatar.model`；改配置不用改 HTML。
+`?model=` 的优先级最高，方便临时换模型。
 
 ## 把页面当组件用
 
@@ -133,7 +162,7 @@ python avatar/demo_say.py --emotion 开心闭眼笑 --hold 6 "谢谢大肥鱼的
 ```js
 window.Whale.say("这句会显示在嘴边", 1);
 window.Whale.clearSay();
-window.Whale.setEmotion("开心闭眼笑");
+window.Whale.setEmotion("害羞");
 window.Whale.setLevel(0.6);
 
 iframe.contentWindow.postMessage({ type: "emotion", name: "害羞" }, "*");
@@ -143,32 +172,35 @@ iframe.contentWindow.postMessage({ type: "say", text: "这波稳了。" }, "*");
 
 ## 表情
 
-模型自带 6 个 `.exp3`，页面从 `model3.json` 的 `FileReferences.Expressions` **动态读取**，
-所以换模型不需要改代码。顺序与模型一致：
+页面从 `大肥鱼.web.model3.json` 的 `FileReferences.Expressions` 读六种表情，
+与 `bot/persona.py` 的 `EMOTIONS` 一一对应：
 
 | 顺序 | 表情 | 文件 |
 |---|---|---|
-| 1 | 委屈 | `whale-maid-facial-v02.sad.exp3.json` |
-| 2 | 生气 | `whale-maid-facial-v02.angry.exp3.json` |
-| 3 | 惊讶 | `whale-maid-facial-v02.surprised.exp3.json` |
-| 4 | 普通 | `whale-maid-facial-v02.normal.exp3.json` |
-| 5 | 开心闭眼笑 | `whale-maid-facial-v02.happy.exp3.json` |
-| 6 | 害羞 | `whale-maid-facial-v02.shy.exp3.json` |
+| 1 | 委屈 | `Exp3/流泪.exp3.json` |
+| 2 | 生气 | `Exp3/黑脸.exp3.json` |
+| 3 | 惊讶 | `Exp3/圈圈眼.exp3.json` |
+| 4 | 普通 | `web/普通.exp3.json`（空表情，恢复用） |
+| 5 | 开心闭眼笑 | `Exp3/＞＜.exp3.json` |
+| 6 | 害羞 | `Exp3/脸红.exp3.json` |
 
-预览见 `expressions.png`。
+大肥鱼的表情是 `key1/key2/...` 参数开关（不是 v04 的 `ParamExpression` 选择器）。
+页面检测到这种模型后会走「每帧清零情绪键 → 应用当前表情 → 口型覆盖嘴部」的逻辑。
+`key8~key13`（眼镜、钢盆、兔牙、冷汗等）没有映射到情绪，保留给以后做配饰。
 
 ## 已知限制
 
 1. **口型是整体开合**：模型没有 A/I/U/E/O 音素口型，嘴的大小跟音量走，不是逐字对型。
-2. **「惊讶」表情自带张嘴**（`ParamMouthOpenY` 被抬高），所以代码在说话时会避开口型冲突。
-3. **待机动作自带眼/头曲线**，与自动眨眼叠加时偶尔有轻微竞争，属正常现象。
-4. **字幕气泡需要文字来源**：机器人写 `state.json`，或 `?say=` / `demo_say.py` / `window.Whale.say()`。
+2. **待机动作只挂了 IDLE**：原模型还有狗尾草/竖手指/脱捕等动作，当前播放器只用一个 Idle；需要再加可改 `大肥鱼.web.model3.json` 的 `Motions`。
+3. **字幕气泡需要文字来源**：机器人写 `state.json`，或 `?say=` / `demo_say.py` / `window.Whale.say()`。
    只开「捕获系统声音」时页面不知道在说什么，不会凭空出字幕。
-5. 页面只负责「展示 + 驱动」；摄像头面捕请用 VTube Studio（模型目录里的 `.vtube.json` 已配好映射）。
-6. 浏览器要求安全上下文才能「捕获系统声音」；`127.0.0.1` 属于安全上下文，正常可用。
+4. 页面只负责「展示 + 驱动」；摄像头面捕请用 VTube Studio（模型目录里的 `.vtube.json` 已配好映射）。
+5. 浏览器要求安全上下文才能「捕获系统声音」；`127.0.0.1` 属于安全上下文，正常可用。
 
 ## 授权
 
 - 代码：MIT（见仓库根 `LICENSE`）。
-- 形象 `WhaleMaid_v04`、预览图：仅用于本项目的部署示范，版权与再分发条件见仓库根 `NOTICE.md`。
+- 形象：**DeepSeek-chan（大肥鱼）**，原画/拆分 **神宫凉子**，Live2D 建模 **霓虹猫_NeonNeko**，
+  来源 B 站 **BV1KmxY66EZ3**。作者允许个人直播/视频/二创（需署名），**禁止重新分发完整模型文件**。
+  详见仓库根 [NOTICE.md](../NOTICE.md)。
 - Live2D Cubism Core（`vendor/live2dcubismcore.min.js`）来自 Live2D 官方，受 Live2D 专有许可约束。

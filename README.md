@@ -7,8 +7,8 @@
 
 ![Live2D 形象](docs/images/live2d-demo.png)
 
-> 实拍：`WhaleMaid_v04` 模型 + 嘴边字幕气泡（`avatar/index.html?bridge=1`）。
-> 更多预览：`avatar/preview_bubble.png`、`avatar/expressions.png`。
+> 实拍：`DeepSeek-chan（大肥鱼）` 模型 + 嘴边字幕气泡（`avatar/index.html?bridge=1`）。
+> 模型不随仓库分发，导入方式见 [docs/05-Live2D形象.md](docs/05-Live2D形象.md)。
 
 ## 这是什么
 
@@ -28,7 +28,7 @@
 | 项 | 值 |
 |---|---|
 | B 站直播间 | `11235120`（牛至的大肥鱼；复刻时改成你自己的） |
-| Live2D 形象 | `WhaleMaid_v04`（鲸鱼女仆），六表情：委屈 / 生气 / 惊讶 / 普通 / 开心闭眼笑 / 害羞 |
+| Live2D 形象 | `DeepSeek-chan（大肥鱼）`，六表情：委屈 / 生气 / 惊讶 / 普通 / 开心闭眼笑 / 害羞；原画/拆分 神宫凉子，建模 霓虹猫_NeonNeko，来源 B 站 BV1KmxY66EZ3 |
 | 人设 | 「小鲸鱼·活泼版」：自称「吾」、短句轻快、会接梗、边界清楚（全文 `config/persona.md`） |
 | 欢迎语 | 结尾固定「关注肥鱼喵，关注肥鱼谢谢喵」，模型失败也有模板兜底 |
 | TTS | 豆包 v3 单向流，`resource_id=seed-icl-2.0`（复刻音色），`voice_id=S_xIJN9WRi2`（示例，需同账号），`model=seed-tts-2.0-standard`，24kHz PCM |
@@ -73,6 +73,12 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 #   加 -IndexUrl https://pypi.tuna.tsinghua.edu.cn/simple 换 PyPI 镜像
 #   仓库路径尽量用纯英文（避免中文路径下 venv/杀软偶发「拒绝访问」）
 
+# 2.5) 导入大肥鱼模型（作者禁止随仓库分发，必须本地导入一次）
+#      先从 B 站 BV1KmxY66EZ3（工房/群公告网盘）下载并解压
+powershell -ExecutionPolicy Bypass -File .\scripts\import_model.ps1 -Source "解压后的模型文件夹"
+#      已经装了大肥鱼桌宠插件的，也可以：
+#      ... -Source "$env:USERPROFILE\大肥鱼插件\model\DeepSeek"
+
 # 3) 填密钥（DeepSeek 必填；豆包或 MiniMax 二选一；B 站登录态可选）
 notepad secrets.toml
 #   [deepseek] api_key = "sk-..."
@@ -97,7 +103,7 @@ notepad secrets.toml
 
 预期：
 
-- 形象页能看到鲸鱼女仆，待机有呼吸/摆动；
+- 形象页能看到大肥鱼（DeepSeek-chan），待机有呼吸/摆动；
 - 发一条弹幕，1~3 秒内日志出现 `[弹幕] 回 @你：...`，有声音、嘴在动、嘴边有字幕；
 - 有观众进房，8 秒内（且嘴闲）会听到欢迎语，结尾是「关注肥鱼喵，关注肥鱼谢谢喵」。
 
@@ -163,18 +169,20 @@ dafeiyu-live-kit/
 │   ├── demo_say.py            不接 bot，预览「说话 + 气泡」
 │   ├── state.json             bot → 页面的实时状态
 │   ├── README.md
-│   ├── model/WhaleMaid_v04/   模型：moc3/贴图/动作/表情/物理
+│   ├── model/DaFeiYu/         模型目录（模型文件不提交，先跑 import_model.ps1）
 │   └── vendor/                pixi / cubism4 / live2dcubismcore
 ├── samples/
 │   ├── README.md              示范音频清单 + 台词 + 重新生成方法
 │   └── doubao/                12 段 mp3 + transcripts.json
 ├── scripts/
 │   ├── install.ps1            建 venv + 装依赖 + 生成 secrets.toml
-│   ├── check_env.py           体检（缺密钥 SKIP，不崩）
+│   ├── import_model.ps1       导入大肥鱼模型（本地，不提交）
+│   ├── check_env.py           体检（缺密钥/模型 SKIP，不崩）
 │   ├── run_avatar.ps1         起形象服务
 │   └── run_chat.ps1           起聊天进程
 ├── tools/
-│   └── make_doubao_demo.py    用豆包 v3 重新生成示范音频
+│   ├── make_doubao_demo.py    用豆包 v3 重新生成示范音频
+│   └── make_web_model.py      给大肥鱼模型生成网页版 model3.json
 └── tests/
     └── test_smoke.py          纯离线：导入、清洗、记忆、状态、payload
 ```
@@ -240,6 +248,7 @@ dafeiyu-live-kit/
 ## 许可
 
 - **代码**：MIT，见 [LICENSE](LICENSE)。
-- **形象 / 人设 / 示范音频**：版权归「牛至的大肥鱼」，仅授权学习交流与个人直播使用，**不得单独再分发或商用**，见 [NOTICE.md](NOTICE.md)。
+- **Live2D 形象（DeepSeek-chan / 大肥鱼）**：原画/拆分 **神宫凉子**，Live2D 建模 **霓虹猫_NeonNeko**，来源 B 站 **BV1KmxY66EZ3**。作者允许个人直播/视频/二创（需署名），**禁止重新分发完整模型文件**——所以本仓库只带导入脚本，不带模型。详见 [NOTICE.md](NOTICE.md)。
+- **人设 / 示范音频**：版权归「牛至的大肥鱼」，仅授权学习交流与个人直播使用，不得单独再分发或商用。
 - **Live2D Cubism Core**：受 Live2D 专有许可约束；商用前自行确认。
 - 仓库内**不含任何真实密钥**；示例值均为占位符。

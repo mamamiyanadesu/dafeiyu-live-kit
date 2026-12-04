@@ -368,7 +368,7 @@ def test_live_json_matches_spec():
     assert data["interval"] == pytest.approx(25.0)
     assert data["welcome_interval"] == pytest.approx(8.0)
     assert data["audio_device"] == ""
-    assert data["avatar"]["model"] == "/avatar/model/WhaleMaid_v04/whale-maid-facial-v02.model3.json"
+    assert data["avatar"]["model"] == "/avatar/model/DaFeiYu/大肥鱼.web.model3.json"
 
 
 def test_chat_does_not_import_brain():

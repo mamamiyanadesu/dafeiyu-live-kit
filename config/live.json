@@ -9,6 +9,6 @@
   "interval": 25.0,
   "welcome_interval": 8.0,
   "avatar": {
-    "model": "/avatar/model/WhaleMaid_v04/whale-maid-facial-v02.model3.json"
+    "model": "/avatar/model/DaFeiYu/大肥鱼.web.model3.json"
   }
 }

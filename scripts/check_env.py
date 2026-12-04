@@ -43,6 +43,8 @@ REQUIRED_CODE = (
     "scripts/install.ps1",
     "scripts/run_avatar.ps1",
     "scripts/run_chat.ps1",
+    "scripts/import_model.ps1",
+    "tools/make_web_model.py",
 )
 
 # 运行时依赖：import 名 → pip 包名
@@ -301,8 +303,14 @@ def check_avatar(rep: Report, live: dict) -> None:
         rep.skip("Live2D 模型", "config/live.json 没给 avatar.model")
     elif model_path.exists():
         rep.ok("Live2D 模型", model)
+        # 网页播放器还需要 web 版 model3.json（import_model.ps1 生成）
+        if model.endswith(".web.model3.json"):
+            pass
+        elif (model_path.parent / "大肥鱼.web.model3.json").exists():
+            rep.warn("Live2D 网页配置", "模型在，但 config 指向原版 model3；跑 tools/make_web_model.py 或 import_model.ps1")
     else:
-        rep.skip("Live2D 模型", f"没找到 {model}（模型未就绪时页面是空白，见 docs/05）")
+        rep.skip("Live2D 模型（需手动导入）",
+                 "没找到 " + model + "；先跑 scripts\\import_model.ps1 -Source <模型文件夹>（作者条款禁止随仓库分发，见 NOTICE.md）")
 
 
 def check_writable(rep: Report) -> None:

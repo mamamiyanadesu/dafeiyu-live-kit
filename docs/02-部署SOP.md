@@ -50,21 +50,25 @@
 
 ### 2.1 克隆并确认目录
 
-**目的**：拿到完整仓库（模型、音频是二进制文件，不能用「只复制文本文件」的方式）。
+**目的**：拿到完整仓库，确认入口和资源都在。
 
 ```powershell
 git clone <仓库地址> dafeiyu-live-kit
 cd dafeiyu-live-kit
 Test-Path .\bot\chat_daemon.py
-Test-Path .\avatar\model\WhaleMaid_v04\whale-maid-facial-v02.model3.json
+Test-Path .\scripts\import_model.ps1
+Test-Path .\samples\doubao\02-test.mp3
 ```
 
-**预期**：两个 `Test-Path` 都是 `True`。
+**预期**：三个 `Test-Path` 都是 `True`。
 
 **失败**：
 
-- 模型文件缺失 → Git LFS 没拉全，或克隆被中断；重新 clone；
+- 代码/音频缺失 → 克隆被中断；重新 clone；
 - 目录里没有 `README.md` → 进错目录。
+
+> Live2D 模型（大肥鱼）**不随仓库分发**（作者条款禁止重新分发完整模型文件），
+> 所以这里只检查导入脚本；模型在 2.2.5 从作者发布页导入。
 
 ### 2.2 一键安装
 
@@ -103,7 +107,26 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 
 > `install.ps1` 不会填密钥、不会联网提交任何东西。它最后会自动跑 `check_env.py`，缺密钥时是 `SKIP`，正常。
 
-### 2.3 填密钥
+### 2.2.5 导入大肥鱼模型（必须一次）
+
+**目的**：把 **DeepSeek-chan（大肥鱼）** 模型放进 `avatar/model/DaFeiYu/`。
+模型来源：B 站 **BV1KmxY66EZ3**（神宫凉子；工房 0.1 / 群公告网盘）。
+原画/拆分：神宫凉子；Live2D 建模：霓虹猫_NeonNeko。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\import_model.ps1 -Source "解压后的模型文件夹"
+# 或从已装的大肥鱼桌宠插件：
+powershell -ExecutionPolicy Bypass -File .\scripts\import_model.ps1 -Source "$env:USERPROFILE\大肥鱼插件\model\DeepSeek"
+```
+
+脚本会复制模型、生成网页用的 `大肥鱼.web.model3.json` 和 `web/普通.exp3.json`。
+
+**预期**：`avatar/model/DaFeiYu/大肥鱼.moc3`、`大肥鱼.4096/texture_00..04.png`、
+`大肥鱼.web.model3.json` 存在。
+
+**失败**：没下载模型 → 先按作者发布页获取；不要把模型文件提交到仓库（`.gitignore` 已排除）。
+
+## 2.3 填密钥
 
 **目的**：让 DeepSeek 与豆包（或 MiniMax）可用。**这是唯一需要手动填机密的步骤。**
 
@@ -206,13 +229,13 @@ notepad secrets.toml
 http://127.0.0.1:8791/avatar/index.html?bridge=1
 ```
 
-**预期**：看到鲸鱼女仆；待机有呼吸/摆动；背景透明。
+**预期**：看到大肥鱼（DeepSeek-chan）；待机有呼吸/摆动；背景透明。
 
 **失败**：
 
-- 「模型加载失败」→ 不要双击 `index.html`，必须走 `serve.py`；
+- 「模型加载失败」→ 不要双击 `index.html`，必须走 `serve.py`；确认已按 2.2.5 导入模型；
 - 端口占用 → `netstat -ano | findstr :8791`，结束旧 python 或换 `LIVE2D_PORT`；
-- 模型 404 → 检查 `avatar/model/` 与 `avatar/vendor/`。
+- 模型 404 → 检查 `avatar/model/DaFeiYu/` 与 `avatar/vendor/`；缺模型回 2.2.5。
 
 ### 2.7 验证形象驱动
 
@@ -290,7 +313,7 @@ http://127.0.0.1:8791/avatar/index.html?bridge=1
 | `volume` | `2.96` | TTS 增益 |
 | `interval` | `25.0` | 普通弹幕最小回复间隔（秒） |
 | `welcome_interval` | `8.0` | 欢迎语最小间隔（秒） |
-| `avatar.model` | `/avatar/model/WhaleMaid_v04/...` | 页面默认模型 |
+| `avatar.model` | `/avatar/model/DaFeiYu/大肥鱼.web.model3.json` | 页面默认模型 |
 
 启动参数会覆盖配置；`--help` 看全部。
 

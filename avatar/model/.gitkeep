@@ -1,0 +1,4 @@
+# 示例模型目录占位：模型文件不提交（作者禁止重新分发）
+#
+# 先跑 scripts\import_model.ps1 导入大肥鱼模型，再启动 avatar/serve.py。
+# 详见本目录 README.md 和仓库根 NOTICE.md。

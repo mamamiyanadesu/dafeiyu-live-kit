@@ -9,20 +9,19 @@ notes: >
 
 steps:
   - id: preflight-paths
-    title: 确认仓库完整（入口、配置、模型、示范音频）
+    title: 确认仓库完整（入口、配置、播放器、示范音频）
     run: |
       $missing = @()
       foreach ($rel in @(
         "bot\chat_daemon.py", "config\live.json", "config\persona.md",
         "avatar\index.html", "avatar\serve.py", "avatar\vendor\pixi.min.js",
-        "avatar\model\WhaleMaid_v04\whale-maid-facial-v02.model3.json",
         "samples\doubao\02-test.mp3", "scripts\install.ps1", "scripts\check_env.py",
-        "scripts\run_avatar.ps1", "scripts\run_chat.ps1"
+        "scripts\run_avatar.ps1", "scripts\run_chat.ps1", "scripts\import_model.ps1"
       )) { if (-not (Test-Path $rel)) { $missing += $rel } }
       if ($missing.Count -eq 0) { "OK: all required paths exist" }
       else { "FAIL: missing -> " + ($missing -join ", ") }
     expect: "OK: all required paths exist"
-    on_fail: "仓库不完整：重新 clone，不要手动拼文件；模型/音频缺失常见于 Git LFS 未拉全。"
+    on_fail: "仓库不完整：重新 clone，不要手动拼文件；模型不随仓库分发，按 AGENTS.md S1.5 导入。"
     timeout_s: 30
 
   - id: python-version
@@ -43,6 +42,20 @@ steps:
     expect: "EXIT=0"
     on_fail: "看 install.ps1 的输出：Python 找不到 / 依赖网络失败 / 执行策略拦截；按 AGENTS.md S1 处理。"
     timeout_s: 900
+
+  - id: import-model
+    title: 导入大肥鱼模型（手动下载后，作者条款禁止随仓库分发）
+    run: |
+      if (Test-Path "avatar\model\DaFeiYu\大肥鱼.web.model3.json") {
+        "OK: model imported"
+      } else {
+        "MANUAL: 从 B 站 BV1KmxY66EZ3（工房/群公告网盘）下载并解压，然后运行："
+        "  powershell -ExecutionPolicy Bypass -File .\scripts\import_model.ps1 -Source `"解压后的模型文件夹`""
+        "  或从已装桌宠插件导入：-Source `"$env:USERPROFILE\大肥鱼插件\model\DeepSeek`""
+      }
+    expect: "OK: model imported"
+    on_fail: "模型不在仓库里：按 AGENTS.md S1.5 下载并导入；不要把模型文件提交到仓库。"
+    timeout_s: 30
 
   - id: secrets-file
     title: 确认 secrets.toml 已生成（密钥由人填，不打印）
