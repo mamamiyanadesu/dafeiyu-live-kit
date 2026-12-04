@@ -1,0 +1,160 @@
+version: 1
+repo: dafeiyu-live-kit
+shell: powershell
+cwd: .
+notes: >
+  验收分两类：可自动执行（run 输出 expect）和人工检查（run 只打印 MANUAL，必须真人在场确认）。
+  人工项不允许伪造结果；没有条件做的写 SKIP 并说明原因。
+  所有 run 在仓库根目录执行，路径相对仓库根。
+
+steps:
+  - id: verify-check-env
+    title: 体检无 FAIL
+    run: |
+      .\.venv\Scripts\python.exe scripts\check_env.py
+      "EXIT=$LASTEXITCODE"
+    expect: "FAIL 0"
+    on_fail: "按 [FAIL] 行修；缺密钥是 SKIP，不算失败。"
+    timeout_s: 180
+
+  - id: verify-offline-tests
+    title: 离线单测通过
+    run: |
+      .\.venv\Scripts\python.exe -m pytest tests -q
+      "EXIT=$LASTEXITCODE"
+    expect: "passed"
+    on_fail: "确认 .venv 与 pytest；读失败用例 traceback。"
+    timeout_s: 180
+
+  - id: verify-cli
+    title: 入口 --help 正常
+    run: |
+      .\.venv\Scripts\python.exe bot\chat_daemon.py --help
+      "EXIT=$LASTEXITCODE"
+    expect: "--no-kill-previous"
+    on_fail: "依赖/导入链问题；回部署 S1。"
+    timeout_s: 30
+
+  - id: verify-avatar-files
+    title: 模型与依赖 js 齐全
+    run: |
+      $need = @(
+        "avatar\model\WhaleMaid_v04\whale-maid-facial-v02.model3.json",
+        "avatar\model\WhaleMaid_v04\whale-maid-facial-v02.moc3",
+        "avatar\model\WhaleMaid_v04\whale-maid-facial-v02.4096\texture_00.png",
+        "avatar\vendor\pixi.min.js",
+        "avatar\vendor\cubism4.min.js",
+        "avatar\vendor\live2dcubismcore.min.js"
+      )
+      $missing = $need | Where-Object { -not (Test-Path $_) }
+      if ($missing) { "FAIL: " + ($missing -join ", ") } else { "OK: avatar assets complete" }
+    expect: "OK: avatar assets complete"
+    on_fail: "重新 clone（Git LFS 拉全）；不要用占位文件。"
+    timeout_s: 30
+
+  - id: verify-avatar-state
+    title: demo_say 能写 state.json（口型/气泡链路）
+    run: |
+      .\.venv\Scripts\python.exe avatar\demo_say.py --hold 1 "验收冒烟"
+      Start-Sleep -Milliseconds 500
+      $s = Get-Content avatar\state.json -Raw | ConvertFrom-Json
+      if ($s.seq -gt 0) { "OK: seq=$($s.seq) level=$($s.level)" } else { "FAIL: state.json 未更新" }
+    expect: "OK: seq="
+    on_fail: "页面需 ?bridge=1；检查 avatar/ 写权限；正式直播别和 bot 同时跑 demo_say。"
+    timeout_s: 60
+
+  - id: verify-no-key-danmaku
+    title: 无密钥冒烟：--voice off 连上弹幕
+    run: |
+      New-Item -ItemType Directory -Force tmp | Out-Null
+      $p = Start-Process -FilePath ".\.venv\Scripts\python.exe" `
+        -ArgumentList "bot\chat_daemon.py","--voice","off" `
+        -RedirectStandardOutput "tmp\verify_chat.out" -RedirectStandardError "tmp\verify_chat.err" `
+        -PassThru -WindowStyle Hidden
+      Start-Sleep -Seconds 20
+      $hit = Select-String -Path "tmp\verify_chat.out","tmp\verify_chat.err" -Pattern "已连上房间" -Quiet
+      Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+      if ($hit) { "OK: connected (已连上房间)" } else { "FAIL: not connected"; Get-Content "tmp\verify_chat.err" -Tail 20 -ErrorAction SilentlyContinue }
+    expect: "OK: connected"
+    on_fail: "网络/房间号/代理；先解决连接，不要用「跳过」当通过。"
+    timeout_s: 60
+
+  - id: verify-tts-dry-run
+    title: 豆包 TTS 请求体干跑
+    run: |
+      .\.venv\Scripts\python.exe tools\make_doubao_demo.py --text "验收" --out tmp\verify_tts.mp3 --dry-run
+      "EXIT=$LASTEXITCODE"
+    expect: "DRY-RUN"
+    on_fail: "检查 tools/make_doubao_demo.py 与 .venv。"
+    timeout_s: 30
+
+  - id: verify-tts-real
+    title: 真合成（无 key 时 SKIP）
+    run: |
+      New-Item -ItemType Directory -Force tmp | Out-Null
+      if (-not $env:DOUBAO_API_KEY) {
+        "OK: skipped (no DOUBAO_API_KEY; 人工确认可跳过)"
+      } else {
+        .\.venv\Scripts\python.exe tools\make_doubao_demo.py --text "关注肥鱼喵，关注肥鱼谢谢喵" --out tmp\verify_tts.mp3
+        $code = $LASTEXITCODE
+        "EXIT=$code"
+        if ($code -eq 0) { "OK: synthesized" } else { "FAIL: synthesis exit $code" }
+      }
+    expect: "OK:"
+    on_fail: "401/403 查 key 与资源 ID；BYTES=0 查音色是否同账号；不要把 key 贴出来。"
+    timeout_s: 120
+
+  - id: verify-secret-scan
+    title: 扫描真实密钥（只报文件）
+    run: |
+      $files = Get-ChildItem -Recurse -File -Include *.py,*.md,*.json,*.toml,*.yaml,*.yml,*.ps1 |
+        Where-Object { $_.FullName -notmatch '\\(tmp|\.venv|avatar\\model)\\' }
+      $hits = @($files | Select-String -Pattern 'sk-[A-Za-z0-9]{20,}' -ErrorAction SilentlyContinue)
+      $sess = @($files | Select-String -Pattern 'sessdata\s*=\s*"[A-Za-z0-9%]{16,}"' -ErrorAction SilentlyContinue)
+      $paths = @($hits | ForEach-Object { $_.Path }) + @($sess | ForEach-Object { $_.Path })
+      $paths = @($paths | Select-Object -Unique)
+      if ($paths.Count -eq 0) { "OK: no real secrets" }
+      else { "FAIL: possible secrets in " + ($paths -join ", ") }
+    expect: "OK: no real secrets"
+    on_fail: "停止并人工复核；不要打印命中内容；确认后轮换密钥、清理工作区与 git 历史。"
+    timeout_s: 60
+
+  - id: manual-welcome
+    title: 人工：进房欢迎语（需第二个账号）
+    run: |
+      "MANUAL: 用第二个账号进入直播间，确认日志出现 [进房] 与 [弹幕] 欢迎，结尾为「关注肥鱼喵，关注肥鱼谢谢喵」；再断开 DeepSeek key 验证固定模板兜底。"
+    expect: "MANUAL"
+    on_fail: "查 INTERACT_WORD_V2 解析、8 秒冷却、TTS 是否忙、90 秒新鲜度；见 docs/03 第 6 节。"
+    timeout_s: 300
+
+  - id: manual-audio-route
+    title: 人工：OBS 音频路由
+    run: |
+      "MANUAL: 播一句 TTS，确认 OBS 混音器 TTS 轨有电平且不削顶；自己耳机无回声/双声。"
+    expect: "MANUAL"
+    on_fail: "查 bot --audio-device 是否 CABLE Input、OBS 是否采 CABLE Output；见 docs/07 第 3 节。"
+    timeout_s: 300
+
+  - id: manual-ai-label
+    title: 人工：三处 AI 标识与真人值守
+    run: |
+      "MANUAL: 确认 OBS 最上层常驻「AI 虚拟主播 · 内容由 AI 生成」，账号简介与直播间标题也标注；现场有人能随时按停。"
+    expect: "MANUAL"
+    on_fail: "合规项不通过不得开播；见 docs/07 第 6 节。"
+    timeout_s: 300
+
+  - id: manual-stream-preview
+    title: 人工：试播 30 秒回放
+    run: |
+      "MANUAL: 录 30 秒（形象 + 语音 + 游戏/桌面），回放确认音画同步、形象透明、无黑边/卡顿。"
+    expect: "MANUAL"
+    on_fail: "查 OBS 浏览器源缓冲、码率、音频码率；见 docs/07 第 5/8 节。"
+    timeout_s: 600
+
+  - id: manual-room-ownership
+    title: 人工：确认房间属于自己
+    run: |
+      "MANUAL: 在 B 站打开 config/live.json 里的 room，核对主播名；不是自己的房间禁止开播/测试。"
+    expect: "MANUAL"
+    on_fail: "立即停止，改回自己的房间号；不要连别人房间。"
+    timeout_s: 120

@@ -1,0 +1,15 @@
+# dafeiyu-live-kit 运行时依赖
+# 要求 Python 3.11+（实测 3.14）；版本放宽，避免 3.14 上装不到旧 wheel。
+openai>=1.30
+httpx>=0.27
+sounddevice>=0.4.6
+numpy>=1.26
+bilibili-api-python>=17.1
+
+# bilibili-api 的 WebSocket 弹幕客户端按 curl_cffi > aiohttp > httpx 的顺序挑，
+# 只装了 httpx 会选到 HTTPXClient —— 它的 ws_create 直接抛「httpx 库暂未实现
+# WebSocket」，LiveDanmaku 永远连不上直播间。所以 aiohttp 是硬依赖。
+aiohttp>=3.9
+
+# 自测用（scripts/install.ps1 会一并装进 .venv）
+pytest>=8.0

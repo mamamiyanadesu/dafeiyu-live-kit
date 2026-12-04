@@ -1,0 +1,824 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>鲸鱼女仆 · Live2D 直播形象 v04</title>
+<style>
+  html, body { margin:0; padding:0; width:100%; height:100%; background:transparent; overflow:hidden;
+    font-family:"Microsoft YaHei UI","Segoe UI",system-ui,sans-serif; }
+  #canvas { position:fixed; inset:0; width:100%; height:100%; display:block; }
+  #hud { position:fixed; left:10px; bottom:10px; display:flex; gap:6px; flex-wrap:wrap; align-items:center;
+    background:rgba(8,16,28,.86); border:1px solid rgba(120,180,255,.35); border-radius:10px;
+    padding:7px 9px; color:#cfe3ff; font-size:12px; z-index:10; max-width:calc(100vw - 40px); }
+  #hud button, #hud label.b { background:rgba(60,110,190,.35); border:1px solid rgba(130,190,255,.45);
+    color:#e6f0ff; border-radius:7px; padding:4px 8px; font-size:12px; cursor:pointer; font-family:inherit; }
+  #hud button:hover, #hud label.b:hover { background:rgba(80,140,230,.55); }
+  #hud button.on { background:rgba(90,200,140,.42); border-color:rgba(120,230,170,.7); }
+  #hud .sep { width:1px; height:18px; background:rgba(130,190,255,.25); }
+  #tip { position:fixed; left:50%; top:14px; transform:translateX(-50%); background:rgba(150,30,40,.92);
+    color:#fff; padding:7px 12px; border-radius:8px; font-size:12px; display:none; z-index:20; }
+  #loading { position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
+    color:#9fc4f0; font-size:14px; text-align:center; }
+  #dbg { position:fixed; left:8px; top:8px; display:none; z-index:30;
+    background:rgba(0,0,0,.75); color:#9fe0b0; font:11px/1.5 Consolas,monospace;
+    padding:6px 8px; border-radius:6px; white-space:pre; pointer-events:none; }
+  #err { position:fixed; inset:0; display:none; align-items:center; justify-content:center;
+    color:#ffb4b4; font-size:14px; text-align:center; padding:24px; line-height:1.9; }
+
+  /* ---------- 字幕气泡：钉在嘴旁边，说话才出现 ---------- */
+  #bubble { position:fixed; left:0; top:0; z-index:8; width:max-content; max-width:100%;
+    pointer-events:none; opacity:0; transform:translate(-9999px,-9999px);
+    transition:opacity .16s ease; will-change:transform,opacity;
+    filter:drop-shadow(0 10px 24px rgba(6,20,40,.42)); }
+  #bubble.on { opacity:1; }
+  #bubble .box { position:relative; box-sizing:border-box; margin:0; padding:11px 16px 12px;
+    background:rgba(248,252,255,.95); color:#0f2c49; border-radius:16px;
+    font-size:21px; line-height:1.48; font-weight:600; letter-spacing:.01em;
+    white-space:pre-wrap; word-break:break-word; text-wrap:pretty;
+    box-shadow:inset 0 0 0 2px rgba(96,158,246,.55), inset 0 -16px 26px rgba(148,198,255,.18); }
+  #bubble.pop .box { animation:bubblePop .22s ease-out; }
+  @keyframes bubblePop { from { transform:scale(.94); } to { transform:scale(1); } }
+  #bubble .tail { position:absolute; width:22px; height:40px; z-index:-1;
+    background:rgba(248,252,255,.95);
+    clip-path:polygon(0 0, 100% 0, 50% 100%); transform-origin:50% 0; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="bubble"><div class="tail"></div><div class="box"></div></div>
+<div id="loading">正在加载模型…（首次约需几秒）</div>
+<div id="err"></div>
+<div id="hud">
+  <label class="b">载入音频<input id="faud" type="file" accept="audio/*" hidden /></label>
+  <button id="bsys">捕获系统声音</button>
+  <span class="sep"></span>
+  <span id="expbar"></span>
+  <button id="bauto" class="on">自动表情</button>
+  <span class="sep"></span>
+  <button id="bbridge">连接AI</button>
+  <button id="blip" class="on">口型</button>
+  <button id="bdemo">试字幕</button>
+  <button id="breset">复位</button>
+</div>
+<div id="tip"></div>
+<div id="dbg"></div>
+
+<script src="vendor/live2dcubismcore.min.js"></script>
+<script>window.process = window.process || { env: { NODE_ENV: "production" } };</script>
+<script src="vendor/pixi.min.js"></script>
+<script src="vendor/cubism4.min.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  const QS = new URLSearchParams(location.search);
+  const MODEL_URL = QS.get("model") || "/avatar/model/WhaleMaid_v04/whale-maid-facial-v02.model3.json";
+  const OBS_MODE = QS.get("obs") === "1";
+  const BUILD = "2026-12-04@20:30";     // 页面版本戳，排缓存用
+
+  // 画面上永远不出现任何文字提示条；提示只写控制台（要看得用 ?debug=1 的左上角面板）
+  function tip(msg) {
+    try { console.log("[tip]", msg); } catch (e) {}
+  }
+  function fatal(msg) {
+    document.getElementById("loading").style.display = "none";
+    const e = document.getElementById("err");
+    e.innerHTML = msg; e.style.display = "flex";
+  }
+
+  const state = {
+    level: 0, target: 0, lip: true, external: null,
+    audio: { ctx: null, an: null, buf: null, el: null, stream: null },
+    expIndex: -1, autoExp: true, nextExp: 0,
+    playback: null,
+    mouthGain: 1.0,        // 开口增益，?gain=1.6 可调
+    bridge: false, polling: false,
+    zoom: 1, offX: 0, offY: 0, baseScale: 1, nextIdle: 0,
+    manualUntil: 0        // 「试字幕」演示期间，state.json 不覆盖口型/字幕
+  };
+
+  let app, model, core;
+  let EXP = [];
+  let selectorMode = false;
+  const appliedBase = new Map();
+  let faceLast = 0;
+
+  async function boot() {
+    initBubble();
+    app = new PIXI.Application({
+      view: document.getElementById("canvas"),
+      width: window.innerWidth, height: window.innerHeight,
+      backgroundAlpha: 0, antialias: true, autoDensity: true,
+      resolution: Math.min(2, window.devicePixelRatio || 1)
+    });
+
+    try {
+      model = await PIXI.live2d.Live2DModel.from(MODEL_URL, { autoInteract: false });
+    } catch (err) {
+      fatal("模型加载失败：" + (err && err.message ? err.message : err) +
+        "<br><br>请用 <b>start.cmd</b> 启动（它会起一个本地服务器），<br>不要直接双击 index.html。");
+      return;
+    }
+
+    app.stage.addChild(model);
+    core = model.internalModel.coreModel;
+    cacheMouthDrawables();
+    try { model.internalModel.motionManager.expressionManager = null; } catch (e) {}
+
+    await loadExpressions();
+    model.internalModel.on("afterMotionUpdate", applyFaceParams);
+
+    document.getElementById("loading").style.display = "none";
+    fitModel();
+    playIdle(0);
+    buildExpBar();
+    installInteractions();
+
+    app.ticker.add((delta) => {
+      autoExpression(performance.now());
+      autoIdle(performance.now());
+      updateBubble(performance.now());
+    });
+
+    window.addEventListener("resize", () => { fitModel(); initBubble(); });
+  }
+
+  // ---------- 表情：从 model3.json 里读，全部用模型自带的 exp3 ----------
+  async function loadExpressions() {
+    const dir = MODEL_URL.slice(0, MODEL_URL.lastIndexOf("/") + 1);
+    let manifest = null;
+    try {
+      const r = await fetch(MODEL_URL, { cache: "no-cache" });
+      if (r.ok) manifest = await r.json();
+    } catch (e) {}
+    const list = (manifest && manifest.FileReferences && manifest.FileReferences.Expressions) || [];
+    EXP = [];
+    for (const item of list) {
+      let params = [];
+      try {
+        const r = await fetch(dir + item.File, { cache: "no-cache" });
+        if (r.ok) {
+          const j = await r.json();
+          params = Array.isArray(j.Parameters) ? j.Parameters : [];
+        }
+      } catch (e) {}
+      EXP.push({ name: item.Name, file: item.File, params });
+    }
+    selectorMode = EXP.some((e) => e.params.some((p) => p.Id === "ParamExpression"));
+    if (!EXP.length) tip("模型里没有找到表情定义", 4000);
+  }
+
+  function buildExpBar() {
+    const bar = document.getElementById("expbar");
+    bar.innerHTML = "";
+    EXP.forEach((e, i) => {
+      const b = document.createElement("button");
+      b.textContent = e.name;
+      b.dataset.exp = String(i);
+      b.addEventListener("click", () => setExpression(i));
+      bar.appendChild(b);
+    });
+    const c = document.createElement("button");
+    c.textContent = "恢复";
+    c.id = "bclear";
+    c.addEventListener("click", clearExpression);
+    bar.appendChild(c);
+  }
+
+  function setExpression(v) {
+    let idx;
+    if (typeof v === "number") idx = v;
+    else if (/^\d+$/.test(String(v))) idx = parseInt(v, 10);
+    else idx = EXP.findIndex((e) => e.name === String(v));
+    if (idx < 0 || idx >= EXP.length) return;
+    state.expIndex = idx;
+    document.querySelectorAll("#expbar button[data-exp]").forEach((b) => {
+      b.classList.toggle("on", Number(b.dataset.exp) === idx);
+    });
+    // 切表情不弹提示（直播里头顶冒红字很出戏）
+  }
+  function clearExpression() {
+    state.expIndex = -1;
+    document.querySelectorAll("#expbar button[data-exp]").forEach((b) => b.classList.remove("on"));
+    // 恢复也不弹提示
+  }
+
+  function applyFaceParams() {
+    if (!core) return;
+    // 电平在模型更新这一步推进：不管 rAF 跑多少帧，嘴一定跟着最新电平走
+    const _now = performance.now();
+    const _dt = faceLast ? Math.min(0.1, (_now - faceLast) / 1000) : 0.016;
+    updateAudio(_dt);
+    const speaking = state.lip && state.level > 0.02;
+
+    if (selectorMode) {
+      const def = state.expIndex >= 0 ? EXP[state.expIndex] : null;
+      if (def) {
+        for (const p of def.params) {
+          if (speaking && (p.Id === "ParamMouthOpenY" || p.Id === "ParamMouthForm")) continue;
+          try { core.setParameterValueById(p.Id, p.Value); } catch (e) {}
+        }
+      }
+      if (speaking) {
+        // 用 sqrt 提升中低音量段，再乘增益：小音量也能看出嘴在动
+        const v = Math.min(1, Math.pow(Math.min(1, state.level), 0.65) * state.mouthGain);
+        core.setParameterValueById("ParamMouthOpenY", v);
+        core.setParameterValueById("ParamMouthForm", Math.min(1, 0.20 + v * 0.30));
+      }
+      return;
+    }
+
+    for (const [id, base] of appliedBase) {
+      try { core.setParameterValueById(id, base); } catch (e) {}
+    }
+    appliedBase.clear();
+    const now = performance.now();
+    const dt = faceLast ? Math.min(0.1, (now - faceLast) / 1000) : 0.016;
+    faceLast = now;
+    const def = state.expIndex >= 0 ? EXP[state.expIndex] : null;
+    if (def) {
+      const w = Math.min(1, dt / 0.45 * 2);
+      for (const p of def.params) {
+        if (speaking && (p.Id === "ParamMouthOpenY" || p.Id === "ParamMouthForm")) continue;
+        const base = core.getParameterValueById(p.Id);
+        let v = base;
+        const blend = p.Blend || "Overwrite";
+        if (blend === "Multiply") v = base * (1 + (p.Value - 1) * w);
+        else if (blend === "Add") v = base + p.Value * w;
+        else v = base * (1 - w) + p.Value * w;
+        appliedBase.set(p.Id, base);
+        try { core.setParameterValueById(p.Id, v); } catch (e) {}
+      }
+    }
+    if (speaking) {
+      const v = Math.min(1, Math.pow(Math.min(1, state.level), 0.65) * state.mouthGain);
+      appliedBase.set("ParamMouthOpenY", core.getParameterValueById("ParamMouthOpenY"));
+      appliedBase.set("ParamMouthForm", core.getParameterValueById("ParamMouthForm"));
+      core.setParameterValueById("ParamMouthOpenY", v);
+      core.setParameterValueById("ParamMouthForm", Math.min(1, 0.30 + v * 0.25));
+    }
+  }
+
+  // ---------- 视图 ----------
+  function fitModel() {
+    if (!model) return;
+    app.renderer.resize(window.innerWidth, window.innerHeight);
+    state.baseScale = Math.min(window.innerWidth / model.width, window.innerHeight / model.height) * 0.98;
+    applyTransform();
+  }
+  function applyTransform() {
+    if (!model) return;
+    model.scale.set(state.baseScale * state.zoom);
+    model.x = window.innerWidth / 2 - model.width / 2 + state.offX;
+    model.y = window.innerHeight - model.height + state.offY;
+  }
+
+  // ---------- 字幕气泡：跟着嘴走 ----------
+  // 嘴的位置不是写死的比例，而是每帧从模型自己的口部 mesh（ArtMeshMouthOpen / ArtMeshMouthClose）
+  // 顶点算出来，再经 model.toGlobal 投到屏幕坐标 —— 所以待机晃头、拖动、缩放，气泡都跟着嘴。
+  const bubble = {
+    el: null, box: null, tail: null,
+    text: "", seq: -1, lastSound: 0,
+    on: false, forceSide: 0, idx: [], anchorIdx: -1, fontK: 1, ready: false,
+    enabled: true, pin: false, bw: 0, bh: 0, sizeDirty: true
+  };
+
+  function initBubble() {
+    bubble.el = document.getElementById("bubble");
+    if (!bubble.el) return;
+    bubble.box = bubble.el.querySelector(".box");
+    bubble.tail = bubble.el.querySelector(".tail");
+    const k = Math.min(1.6, Math.max(0.72, Math.min(window.innerWidth / 720, window.innerHeight / 900)));
+    bubble.fontK = k;
+    bubble.box.style.fontSize = (20.5 * k).toFixed(1) + "px";
+    bubble.box.style.maxWidth = Math.round(Math.min(300 * k, window.innerWidth * 0.48)) + "px";
+    bubble.sizeDirty = true;
+    bubble.ready = true;
+  }
+
+  function cacheMouthDrawables() {
+    bubble.idx = [];
+    bubble.anchorIdx = -1;
+    try {
+      const ids = core._drawableIds || [];
+      for (let i = 0; i < ids.length; i++) {
+        if (/mouth|口/i.test(ids[i])) bubble.idx.push(i);
+      }
+      // 优先用「闭嘴」那层：张嘴时 MouthOpen 的顶点会往下拉，拿它当锚点气泡会掉下巴，
+      // 而 MouthClose 的顶点始终跟着头走、和嘴的位置一致（不可见也没关系，几何照样在更新）。
+      for (const i of bubble.idx) {
+        if (/close|shut|闭/i.test(ids[i])) { bubble.anchorIdx = i; break; }
+      }
+      if (bubble.anchorIdx < 0 && bubble.idx.length) bubble.anchorIdx = bubble.idx[0];
+    } catch (e) {}
+  }
+
+  // 口部 mesh 的顶点（Cubism 画布坐标：原点在中心，y 朝上）→ 屏幕坐标
+  function mouthPoint() {
+    const im = model.internalModel;
+    let sx = 0, sy = 0, n = 0;
+    try {
+      if (bubble.anchorIdx >= 0) {
+        const v = core.getDrawableVertexPositions(bubble.anchorIdx);
+        if (v) {
+          for (let k = 0; k < v.length; k += 2) { sx += v[k]; sy += v[k + 1]; n++; }
+        }
+      }
+      if (!n) {
+        for (const i of bubble.idx) {
+          if (!core.getDrawableDynamicFlagIsVisible(i)) continue;
+          const v = core.getDrawableVertexPositions(i);
+          if (!v) continue;
+          for (let k = 0; k < v.length; k += 2) { sx += v[k]; sy += v[k + 1]; n++; }
+        }
+      }
+    } catch (e) {}
+    if (n) {
+      return model.toGlobal({
+        x: (sx / n + 0.5) * im.width,
+        y: (0.5 - sy / n) * im.height
+      });
+    }
+    // 兜底：模型没给嘴部 mesh 时按包围盒估一个（嘴大约在身高 73% 处）
+    const b = model.getBounds();
+    return { x: b.x + b.width * 0.5, y: b.y + b.height * 0.27 };
+  }
+
+  // 换一句台词（seq 变了或文字变了才算新的一句）
+  function setBubbleText(text, seq) {
+    if (!bubble.enabled) return;
+    text = String(text == null ? "" : text).replace(/\s+/g, " ").trim();
+    const nseq = typeof seq === "number" ? seq : -1;
+    if (!text) {
+      bubble.text = "";
+      bubble.seq = nseq;
+      return;
+    }
+    const isNew = text !== bubble.text || (nseq >= 0 && nseq !== bubble.seq);
+    bubble.text = text;
+    if (isNew) {
+      bubble.seq = nseq;
+      bubble.box.textContent = text;
+      bubble.sizeDirty = true;
+      bubble.el.classList.remove("pop");
+      void bubble.el.offsetWidth;          // 重启动画
+      bubble.el.classList.add("pop");
+      setTimeout(() => bubble.el && bubble.el.classList.remove("pop"), 260);
+      tip("字幕：" + text);
+    }
+  }
+
+  function clearBubbleText() {
+    bubble.text = "";
+    bubble.seq = -1;
+  }
+
+  // 「试字幕」：不接 bot 也能当场看到气泡 + 嘴巴动（按钮 / T 键）
+  function demoSubtitle() {
+    const line = "这波我赌它不敢过来，稳一手。";
+    const t0 = performance.now();
+    state.manualUntil = t0 + 3200;
+    bubble.pin = true;
+    setBubbleText(line, (bubble.seq < 0 ? 0 : bubble.seq) + 1);
+    const iv = setInterval(() => {
+      const t = (performance.now() - t0) / 1000;
+      if (t > 2.9) {
+        clearInterval(iv);
+        state.external = null;
+        bubble.pin = false;
+        clearBubbleText();
+        return;
+      }
+      state.external = 0.08 + 0.58 * Math.abs(Math.sin(t * 9.0)) * (0.65 + 0.35 * Math.abs(Math.sin(t * 2.1)));
+    }, 40);
+  }
+
+  function layoutBubble(ax, ay) {
+    // 尺寸只在换台词/改字号时量一次，别每帧都逼浏览器重排
+    if (bubble.sizeDirty) {
+      bubble.bw = bubble.box.offsetWidth;
+      bubble.bh = bubble.box.offsetHeight;
+      bubble.sizeDirty = false;
+    }
+    const bw = bubble.bw;
+    const bh = bubble.bh;
+    const pad = 8;
+    const k = bubble.fontK;
+    const gapX = 46 * k;      // 气泡左/右边比嘴靠外多少
+    const gapY = 56 * k;      // 气泡底边比嘴高多少（避开眼睛）
+    let side = bubble.forceSide;
+    if (!side) {
+      const roomR = window.innerWidth - pad - ax;
+      const roomL = ax - pad;
+      side = (roomR >= bw + gapX || roomR >= roomL) ? 1 : -1;
+    }
+    let left = side > 0 ? ax + gapX : ax - gapX - bw;
+    let top = ay - gapY - bh;
+    left = Math.max(pad, Math.min(window.innerWidth - pad - bw, left));
+    if (top < pad) top = pad;
+    bubble.el.style.transform = "translate(" + Math.round(left) + "px," + Math.round(top) + "px)";
+    // 小尾巴：从气泡底角伸到嘴边，长度和角度都跟着嘴算，所以拖远/缩放也不会脱节
+    const tw = 22 * k;
+    const bx = side > 0 ? 16 * k : bw - 16 * k;
+    const by = bh - 10 * k;
+    const dx = ax - (left + bx);
+    const dy = ay - (top + by);
+    const len = Math.max(14 * k, Math.min(46 * k, Math.hypot(dx, dy) - 6 * k));
+    const deg = Math.atan2(dy, dx) * 180 / Math.PI - 90;
+    bubble.tail.style.width = tw.toFixed(1) + "px";
+    bubble.tail.style.left = (bx - tw / 2) + "px";
+    bubble.tail.style.top = by + "px";
+    bubble.tail.style.height = len.toFixed(1) + "px";
+    bubble.tail.style.transform = "rotate(" + deg.toFixed(1) + "deg)";
+  }
+
+  function updateBubble(now) {
+    if (!bubble.ready || !bubble.enabled || !model || !core) return;
+    const speaking = state.level > 0.02;
+    if (speaking) bubble.lastSound = now;
+    // 有台词 + 正在说话（或刚停 0.9 秒内）才显示；TTS 慢半拍时等声音起来再冒泡
+    const want = !!bubble.text && (bubble.pin || speaking || now - bubble.lastSound < 900);
+    if (want) {
+      if (!bubble.on) {
+        bubble.box.textContent = bubble.text;
+        bubble.sizeDirty = true;
+        bubble.on = true;
+        bubble.el.classList.add("on");
+      }
+      const p = mouthPoint();
+      bubble.anchor = { x: p.x, y: p.y };
+      layoutBubble(p.x, p.y);
+    } else if (bubble.on) {
+      bubble.on = false;
+      bubble.el.classList.remove("on");
+    }
+  }
+
+  // ---------- 音频 ----------
+  function ensureCtx() {
+    if (!state.audio.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      state.audio.ctx = new AC();
+      const an = state.audio.ctx.createAnalyser();
+      an.fftSize = 1024;
+      an.smoothingTimeConstant = 0.35;
+      an.connect(state.audio.ctx.destination);
+      state.audio.an = an;
+    }
+    if (state.audio.ctx.state === "suspended") state.audio.ctx.resume();
+    return state.audio.ctx;
+  }
+  function readLevel() {
+    const an = state.audio.an;
+    if (!an) return 0;
+    if (!state.audio.buf || state.audio.buf.length !== an.fftSize) state.audio.buf = new Uint8Array(an.fftSize);
+    an.getByteTimeDomainData(state.audio.buf);
+    let s = 0; const b = state.audio.buf;
+    for (let i = 0; i < b.length; i++) { const v = (b[i] - 128) / 128; s += v * v; }
+    const rms = Math.sqrt(s / b.length);
+    const lv = Math.min(1, Math.max(0, (rms - 0.010) / 0.14));
+    return Math.pow(lv, 0.7);
+  }
+  function updateAudio(dt) {
+    // 页面自己放的音频：按播放头取包络（最准，和声音同一时钟）
+    const pb = state.playback;
+    if (pb && pb.active) {
+      const t = (performance.now() - pb.t0) / 1000;
+      if (t >= 0 && t < pb.dur) {
+        const idx = Math.min(pb.frames.length - 1, Math.floor(t / 0.02));
+        state.target = pb.frames[idx] || 0;
+        state.level += (state.target - state.level) * Math.min(1, 40 * dt);
+        return;
+      }
+      if (t >= pb.dur) pb.active = false;
+    }
+    if (state.external !== null) state.target = state.external;
+    else if (state.lip && state.audio.an) state.target = readLevel();
+    else state.target = 0;
+    const rate = state.target > state.level ? 30 : 12;
+    state.level += (state.target - state.level) * Math.min(1, rate * dt);
+    if (state.level < 0.01) state.level = 0;
+  }
+
+  // 和 GHOST 一样：不看"播放器在不在响"，而是直接解码 PCM、算包络、按播放头驱动
+  function computeEnvelope(channel, sr, frameSec) {
+    const step = Math.max(1, Math.round(sr * frameSec));
+    const out = [];
+    for (let i = 0; i + step <= channel.length; i += step) {
+      let sum = 0;
+      for (let j = 0; j < step; j++) { const v = channel[i + j]; sum += v * v; }
+      const rms = Math.sqrt(sum / step);
+      out.push(Math.min(1, Math.max(0, (rms - 0.004) * 3.2)));
+    }
+    return out;
+  }
+
+  async function playFile(file) {
+    try {
+      const c = ensureCtx();
+      const buf = await file.arrayBuffer();
+      const audio = await c.decodeAudioData(buf);
+      // 多声道混成单声道
+      const n = audio.length;
+      const mono = new Float32Array(n);
+      for (let ch = 0; ch < audio.numberOfChannels; ch++) {
+        const data = audio.getChannelData(ch);
+        for (let i = 0; i < n; i++) mono[i] += data[i] / audio.numberOfChannels;
+      }
+      state.playback = {
+        frames: computeEnvelope(mono, audio.sampleRate, 0.02),
+        t0: performance.now() + 80,      // 用页面时钟对包络，简单又稳定
+        dur: audio.duration,
+        active: true
+      };
+      const src = c.createBufferSource();
+      src.buffer = audio;
+      src.connect(c.destination);
+      src.start(c.currentTime + 0.08);
+      state.audio.src = src;
+      state.external = null;
+      tip("播放中（解码包络驱动口型）");
+    } catch (e) { tip("音频播放失败：" + e.message, 4000); }
+  }
+
+  async function captureSystem() {
+    try {
+      const c = ensureCtx();
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      });
+      const tracks = stream.getAudioTracks();
+      if (!tracks.length) {
+        stream.getTracks().forEach(t => t.stop());
+        tip("没抓到声音：共享时请勾选「共享系统音频」", 5000);
+        return;
+      }
+      stream.getVideoTracks().forEach(t => t.stop());
+      if (state.audio.stream) { try { state.audio.stream.disconnect(); } catch (e) {} }
+      const ms = c.createMediaStreamSource(new MediaStream([tracks[0]]));
+      ms.connect(state.audio.an);
+      state.audio.stream = ms;
+      state.external = null;
+      if (state.audio.el) { try { state.audio.el.pause(); } catch (e) {} }
+      const btn = document.getElementById("bsys");
+      btn.classList.add("on"); btn.textContent = "系统声音 ✓";
+      tip("已接管系统声音");
+    } catch (e) { tip("捕获失败：" + e.message, 4000); }
+  }
+
+  // ---------- 动作 ----------
+  function playIdle(i) {
+    try {
+      model.motion("Idle", typeof i === "number" ? i : 0);
+      state.nextIdle = performance.now() + 13000;
+    } catch (e) {}
+  }
+  function autoIdle(now) {
+    if (now > state.nextIdle) {
+      try { model.motion("Idle", Math.floor(Math.random() * 3)); } catch (e) {}
+      state.nextIdle = now + 12000 + Math.random() * 6000;
+    }
+  }
+  function autoExpression(now) {
+    if (!state.autoExp || !EXP.length) return;
+    if (now < state.nextExp) return;
+    state.nextExp = now + 8000 + Math.random() * 8000;
+    const idx = Math.floor(Math.random() * EXP.length);
+    if (idx !== state.expIndex) setExpression(idx);
+  }
+
+  // ---------- AI 驱动 ----------
+  function setBridge(on) {
+    state.bridge = !!on;
+    const b = document.getElementById("bbridge");
+    if (b) b.classList.toggle("on", state.bridge);
+    if (state.bridge) {
+      // 注意：不要动 state.lip —— 那是"口型总开关"，关了就再也不张嘴了
+      tip("已连接 AI：口型/表情由 bot 驱动");
+      state.polling = false;
+      pollBridge();
+    } else {
+      state.external = null;
+      clearBubbleText();
+      tip("已断开 AI 驱动");
+    }
+  }
+  async function pollBridge() {
+    if (!state.bridge || state.polling) return;
+    state.polling = true;
+    let next = 80;
+    try {
+      const r = await fetch("/avatar/state.json?t=" + Date.now(), { cache: "no-store" });
+      if (r.ok) {
+        const d = await r.json();
+        window.__lastState = d;
+        if (state.pinMouth) { state.polling = false; if (state.bridge) setTimeout(pollBridge, 200); return; }
+        // 页面上的「试字幕」演示期间，别让 state.json 把演示的字幕/口型盖掉
+        if (performance.now() < state.manualUntil) { next = 45; } else {
+        // bot 中途挂了：state.json 会停在最后一帧（嘴张着、字幕也不收），这里兜一下
+        const age = typeof d.ts === "number" ? Date.now() / 1000 - d.ts : 0;
+        if (age > 6) {
+          // 文件几秒没更新 = bot 已经不在写了，别拿旧台词/旧电平一直演下去。
+          // 但 ?say= / 「试字幕」是手动钉住的预览，别被过期的 state.json 清掉。
+          if (state.external > 0) state.external = 0;
+          if (!bubble.pin) clearBubbleText();
+        } else {
+          // bridge 模式：直接用 bot 写的电平（页面自己的音频播放优先级更高，见 updateAudio）
+          if (typeof d.level === "number") state.external = Math.max(0, Math.min(1, d.level));
+          if (d.emotion) { setExpression(d.emotion); state.nextExp = performance.now() + 9000; }
+          if (d.motion) { try { model.motion(d.motion, 0); } catch (e) {} }
+          // 字幕：bot 每说一句就把这句话写进来，播完清空
+          if (typeof d.text === "string") setBubbleText(d.text, typeof d.seq === "number" ? d.seq : -1);
+        }
+        }
+        next = 45;
+      }
+    } catch (e) {}
+    state.polling = false;
+    if (state.bridge) setTimeout(pollBridge, next);
+  }
+
+  // ---------- 交互 ----------
+  function installInteractions() {
+    document.getElementById("bauto").addEventListener("click", (ev) => {
+      state.autoExp = !state.autoExp;
+      ev.currentTarget.classList.toggle("on", state.autoExp);
+    });
+    document.getElementById("blip").addEventListener("click", (ev) => {
+      state.lip = !state.lip;
+      ev.currentTarget.classList.toggle("on", state.lip);
+    });
+    document.getElementById("bbridge").addEventListener("click", () => setBridge(!state.bridge));
+    document.getElementById("bdemo").addEventListener("click", demoSubtitle);
+    document.getElementById("breset").addEventListener("click", () => {
+      state.zoom = 1; state.offX = 0; state.offY = 0; fitModel();
+    });
+    document.getElementById("bsys").addEventListener("click", captureSystem);
+    document.getElementById("faud").addEventListener("change", (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (f) playFile(f);
+    });
+
+    let drag = null;
+    const canvas = document.getElementById("canvas");
+    canvas.addEventListener("pointerdown", (e) => {
+      drag = { x: e.clientX, y: e.clientY, ox: state.offX, oy: state.offY };
+      canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      state.offX = drag.ox + (e.clientX - drag.x);
+      state.offY = drag.oy + (e.clientY - drag.y);
+      applyTransform();
+    });
+    canvas.addEventListener("pointerup", () => { drag = null; });
+    canvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      state.zoom = Math.max(0.3, Math.min(3, state.zoom * (e.deltaY < 0 ? 1.08 : 0.93)));
+      applyTransform();
+    }, { passive: false });
+
+    document.addEventListener("keydown", (e) => {
+      const k = e.key.toLowerCase();
+      if (k >= "1" && k <= "9") { const i = parseInt(k, 10) - 1; if (i < EXP.length) setExpression(i); }
+      if (k === "0" || k === "escape") clearExpression();
+      if (k === "i") playIdle(Math.floor(Math.random() * 3));
+      if (k === "t") demoSubtitle();
+      if (k === "h") {
+        const h = document.getElementById("hud");
+        h.style.display = h.style.display === "none" ? "flex" : "none";
+      }
+      if (k === "l") document.getElementById("blip").click();
+      if (k === "a") document.getElementById("bauto").click();
+      if (k === "r") document.getElementById("breset").click();
+    });
+
+    document.addEventListener("dragover", (e) => e.preventDefault());
+    document.addEventListener("drop", (e) => {
+      e.preventDefault();
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f && f.type.startsWith("audio/")) playFile(f);
+    });
+
+    window.addEventListener("message", (ev) => {
+      const d = ev.data;
+      if (!d || typeof d !== "object") return;
+      if (d.type === "emotion") setExpression(String(d.name || ""));
+      else if (d.type === "level" && typeof d.value === "number") state.external = Math.max(0, Math.min(1, d.value));
+      else if (d.type === "releaseLevel") state.external = null;
+      else if (d.type === "motion") { try { model.motion(String(d.group || "Idle"), d.index || 0); } catch (e) {} }
+      else if (d.type === "say") setBubbleText(String(d.text || ""), typeof d.seq === "number" ? d.seq : -1);
+      else if (d.type === "clearSay") clearBubbleText();
+    });
+
+    if (QS.get("obs") === "1") {
+      document.getElementById("hud").style.display = "none";
+      const t = document.getElementById("tip");
+      if (t) t.style.display = "none";
+    }
+    if (QS.get("auto") === "0") state.autoExp = false;
+    if (QS.get("exp") !== null) setExpression(QS.get("exp"));
+    if (QS.get("gain") !== null) {
+      const g = parseFloat(QS.get("gain"));
+      if (isFinite(g) && g > 0) state.mouthGain = Math.min(3, g);
+    }
+    if (QS.get("mouth") !== null) {
+      state.external = Math.max(0, Math.min(1, parseFloat(QS.get("mouth")) || 0));
+      state.pinMouth = true;      // 调试固定口型：别让 bridge 覆盖
+    }
+    if (QS.get("motion") !== null) playIdle(parseInt(QS.get("motion"), 10) || 0);
+    if (QS.get("bridge") === "1") setBridge(true);
+    // 字幕气泡开关 / 位置（默认自动挑空间大的一侧）
+    const bub = QS.get("bubble");
+    if (bub === "0" || bub === "off") bubble.enabled = false;
+    else if (bub === "left") bubble.forceSide = -1;
+    else if (bub === "right") bubble.forceSide = 1;
+    // ?say=台词：不接 bot 也能预览气泡（配 ?mouth=0.6 看"说话中"的样子）
+    if (QS.get("say")) { setBubbleText(QS.get("say"), 1); bubble.pin = true; }
+    if (QS.get("selftest") === "1") {
+      const pre0 = document.createElement("pre");
+      pre0.id = "selftest";
+      pre0.textContent = "waiting";
+      document.body.appendChild(pre0);
+      setTimeout(async () => {
+        const sr = 24000, dur = 3, n = sr * dur;
+        const pcm = new Float32Array(n);
+        for (let i = 0; i < n; i++) {
+          const t = i / sr;
+          const syl = Math.max(0, Math.sin(t * Math.PI * 2 * 2.5));   // 每 0.4s 一个音节
+          pcm[i] = Math.sin(2 * Math.PI * 180 * t) * 0.35 * syl;
+        }
+        // 打成 WAV
+        const buf = new ArrayBuffer(44 + n * 2);
+        const v = new DataView(buf);
+        const wr = (o, s2) => { for (let i = 0; i < s2.length; i++) v.setUint8(o + i, s2.charCodeAt(i)); };
+        wr(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); wr(8, "WAVEfmt ");
+        v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+        v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true);
+        v.setUint16(34, 16, true); wr(36, "data"); v.setUint32(40, n * 2, true);
+        for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
+        pre0.textContent = "wav ready";
+        await playFile(new File([buf], "selftest.wav", { type: "audio/wav" }));
+        pre0.textContent = "frames=" + (state.playback ? state.playback.frames.length : 0) +
+          " active=" + (state.playback ? state.playback.active : "-");
+      }, 2500);
+    }
+    if (QS.get("debug") === "1") {
+      const dbg = document.getElementById("dbg");
+      dbg.style.display = "block";
+      setInterval(() => {
+        let age = "-", lv = "-", emo = "-", raw = "-";
+        try {
+          const x = window.__lastState;
+          if (x) { raw = x.ts ? (Date.now() / 1000 - x.ts).toFixed(1) + "s前" : "-"; lv = x.level; emo = x.emotion || "-"; }
+        } catch (e) {}
+        dbg.textContent =
+          "build " + BUILD +
+          "\nbridge=" + state.bridge + "  lip=" + state.lip +
+          "\nlevel=" + Number(state.level).toFixed(2) + "  target=" + Number(state.target).toFixed(2) +
+          "\nexternal=" + (state.external === null ? "null" : Number(state.external).toFixed(2)) +
+          "\nstate.json: lv=" + lv + " emo=" + emo + " age=" + raw +
+          "\nbubble=" + (bubble.on ? "on" : "off") + "  text=" + bubble.text.length + "字" +
+          "  anchor=" + (bubble.anchor ? Math.round(bubble.anchor.x) + "," + Math.round(bubble.anchor.y) : "-") +
+          "\nexpIndex=" + state.expIndex + " / " + EXP.length +
+          "\nmodel=" + MODEL_URL.split("/").slice(-2).join("/");
+      }, 250);
+    }
+    if (QS.get("probe") !== null) {
+      setTimeout(() => {
+        try {
+          const t0 = performance.now();
+          for (let i = 0; i < 30; i++) model.internalModel.update(16.7, t0 + i * 16.7);
+        } catch (e) {}
+        const P = ["ParamExpression", "ParamMouthForm", "ParamMouthOpenY", "ParamEyeLOpen"];
+        const out = P.map(k => k.replace("Param", "") + "=" + Number(core.getParameterValueById(k)).toFixed(2)).join(",");
+        const pre = document.createElement("pre");
+        pre.id = "probe";
+        pre.textContent = "exp=" + state.expIndex + " | " + out + " | names=" + EXP.map(e => e.name).join("/");
+        document.body.appendChild(pre);
+      }, 8000);
+    }
+  }
+
+  window.Whale = {
+    playFile: (f) => playFile(f),
+    getLevel: () => state.level,
+    setEmotion: setExpression,
+    setLevel: (v) => { state.external = Math.max(0, Math.min(1, v)); },
+    releaseLevel: () => { state.external = null; },
+    motion: (g, i) => { try { model.motion(g || "Idle", i || 0); } catch (e) {} },
+    say: (text, seq) => setBubbleText(text, seq),
+    clearSay: () => clearBubbleText(),
+    bubble,
+    state,
+    get expressions() { return EXP; },
+    get model() { return model; }
+  };
+
+  // 所有 const 都初始化完了再启动（bubble 在 TDZ 里时 boot 不能先跑）
+  boot();
+})();
+</script>
+</body>
+</html>

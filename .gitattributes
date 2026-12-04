@@ -1,0 +1,21 @@
+# 统一换行：Windows 脚本用 CRLF，代码/文档用 LF；二进制不要碰
+* text=auto
+
+*.ps1  text eol=crlf
+*.cmd  text eol=crlf
+*.bat  text eol=crlf
+*.py   text eol=lf
+*.md   text eol=lf
+*.json text eol=lf
+*.toml text eol=lf
+*.yaml text eol=lf
+*.yml  text eol=lf
+
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.mp3  binary
+*.wav  binary
+*.moc3 binary
+*.wasm binary

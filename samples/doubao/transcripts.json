@@ -1,0 +1,110 @@
+{
+  "说明": "dafeiyu-live-kit 示范音频清单。音频由豆包 v3 单向流 TTS 以音色复刻生成，仅作接口联调与效果试听；文件名已统一为纯 ASCII，source_file 是源工程里的原始文件名。",
+  "generation": {
+    "provider": "doubao",
+    "endpoint": "https://openspeech.bytedance.com/api/v3/tts/unidirectional",
+    "resource_id": "seed-icl-2.0",
+    "model": "seed-tts-2.0-standard",
+    "voice_id": "S_xIJN9WRi2",
+    "format": "mp3",
+    "note": "音色复刻要求 API key 与音色属于同一账号；voice_id 只是示例，换成自己的。"
+  },
+  "clips": [
+    {
+      "id": "01",
+      "file": "01-gift.mp3",
+      "source_file": "doubao_gift.mp3",
+      "source_text": "bot/cn_line.txt",
+      "text": "感谢飞光送出的梯子，谢谢飞光。",
+      "purpose": "打赏/礼物感谢的固定句，测试机器人念感谢语"
+    },
+    {
+      "id": "02",
+      "file": "02-test.mp3",
+      "source_file": "doubao_test.mp3",
+      "source_text": "固定欢迎语尾巴",
+      "text": "关注肥鱼喵，关注肥鱼谢谢喵。",
+      "purpose": "关注引导的固定尾巴，欢迎语必带"
+    },
+    {
+      "id": "03",
+      "file": "03-song.mp3",
+      "source_file": "doubao_song.mp3",
+      "source_text": "bot/song.txt",
+      "text": "小鲸鱼，慢慢游，灯还亮着，你别走。今晚的潮水很轻，我陪你到天亮。",
+      "purpose": "中文原创小调（摇篮曲风），测试长句的气口和情感"
+    },
+    {
+      "id": "04",
+      "file": "04-song2.mp3",
+      "source_file": "doubao_song2.mp3",
+      "source_text": "bot/song2.txt",
+      "text": "啦啦啦，白饭香，鲸鱼娘要开饭啦。",
+      "purpose": "短句卖萌，测试轻快语气"
+    },
+    {
+      "id": "05",
+      "file": "05-song3.mp3",
+      "source_file": "doubao_song3.mp3",
+      "source_text": "bot/song3.txt",
+      "text": "时光是琥珀，泪一滴滴被反锁。",
+      "purpose": "中文歌片段，测试抒情句"
+    },
+    {
+      "id": "06",
+      "file": "06-song4.mp3",
+      "source_file": "doubao_song4.mp3",
+      "source_text": "bot/song4.txt",
+      "text": "主银——",
+      "purpose": "撒娇短句，测试拖长音和亲近感"
+    },
+    {
+      "id": "07",
+      "file": "07-song5.mp3",
+      "source_file": "doubao_song5.mp3",
+      "source_text": "bot/song5.txt",
+      "text": "啦啦啦，白饭香，大肥鱼要开饭。",
+      "purpose": "song2 的变体，测试同一句式的不同称呼"
+    },
+    {
+      "id": "08",
+      "file": "08-yua.mp3",
+      "source_file": "doubao_yua.mp3",
+      "source_text": "bot/yua.txt",
+      "text": "听——雨的——声音——，一滴滴——清晰——；你的呼吸——像雨滴——渗入——我的——爱里——",
+      "purpose": "慢速抒情念白，带破折号停顿，测试断句"
+    },
+    {
+      "id": "09",
+      "file": "09-yua2.mp3",
+      "source_file": "doubao_yua2.mp3",
+      "source_text": "bot/yua2.txt",
+      "text": "窗外的天气——就像你——多变的表情——",
+      "purpose": "抒情念白第二段，延续 08 的节奏"
+    },
+    {
+      "id": "10",
+      "file": "10-jp.mp3",
+      "source_file": "doubao_jp.mp3",
+      "source_text": "bot/jp_line.txt",
+      "text": "みなさん、私のチャンネルを応援してください。フェイユー・ミャオをフォローしてくれてありがとう、みなさんありがとう。初めて来ました。私は白ごはんが大好きで、たくさん食べます。",
+      "purpose": "日语自我介绍/关注引导，用来验证多语种合成的口音上限"
+    },
+    {
+      "id": "11",
+      "file": "11-log1.mp3",
+      "source_file": "doubao_log1.mp3",
+      "source_text": "bot/log_part1.txt",
+      "text": "牛至这两天的工作日志，我替他念一下。先给我搭了游戏桥，用 Communication Mod 和桥接程序，让我能自己看牌、出牌，DeepSeek 负责决策和吐槽。然后去折腾苏丹的游戏，翻存档、规则库和仪式槽位，截图认面板、标坐标、拖卡牌，教学局也跑了一遍。",
+      "purpose": "工作日志念稿（上），测试大段叙述和专有名词"
+    },
+    {
+      "id": "12",
+      "file": "12-log2.mp3",
+      "source_file": "doubao_log2.mp3",
+      "source_text": "bot/log_part2.txt",
+      "text": "直播这边做了 OBS 画面和鲸鱼娘皮套，导了 Live2D，声音一响嘴就跟着动。声音是豆包克隆，中文挺像，日语一开口就露馅。弹幕也接上了，二十五秒最多回一条，同一个人六十秒不回第二次，还会记观众。昨晚试播了一轮，欢迎语后来会说了，也能念稿，但直播间没声音，进程卡住，还被 B 站警告挂机。播到现在花了四块钱，游戏还是过不了第一层。",
+      "purpose": "工作日志念稿（下），测试长句、数字和英文缩写"
+    }
+  ]
+}

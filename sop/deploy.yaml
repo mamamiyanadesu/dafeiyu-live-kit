@@ -1,0 +1,147 @@
+version: 1
+repo: dafeiyu-live-kit
+shell: powershell
+cwd: .
+notes: >
+  所有 run 都在仓库根目录执行；路径全部相对路径，不写死盘符。
+  每步按 expect 检查输出，失败按 on_fail 处理；不要跳过失败继续。
+  timeout_s 是建议上限，超时视为失败。
+
+steps:
+  - id: preflight-paths
+    title: 确认仓库完整（入口、配置、模型、示范音频）
+    run: |
+      $missing = @()
+      foreach ($rel in @(
+        "bot\chat_daemon.py", "config\live.json", "config\persona.md",
+        "avatar\index.html", "avatar\serve.py", "avatar\vendor\pixi.min.js",
+        "avatar\model\WhaleMaid_v04\whale-maid-facial-v02.model3.json",
+        "samples\doubao\02-test.mp3", "scripts\install.ps1", "scripts\check_env.py",
+        "scripts\run_avatar.ps1", "scripts\run_chat.ps1"
+      )) { if (-not (Test-Path $rel)) { $missing += $rel } }
+      if ($missing.Count -eq 0) { "OK: all required paths exist" }
+      else { "FAIL: missing -> " + ($missing -join ", ") }
+    expect: "OK: all required paths exist"
+    on_fail: "仓库不完整：重新 clone，不要手动拼文件；模型/音频缺失常见于 Git LFS 未拉全。"
+    timeout_s: 30
+
+  - id: python-version
+    title: 检查 Python 3.11+
+    run: |
+      $raw = (& python --version) 2>&1 | Out-String
+      $v = $raw.Trim()
+      if ($v -match '3\.(1[1-9]|[2-9][0-9])') { "OK: $v" } else { "FAIL: $v (need 3.11+)" }
+    expect: "OK:"
+    on_fail: "安装 Python 3.11+ 并勾选 Add Python to PATH，重开终端；低版本没有 tomllib。"
+    timeout_s: 30
+
+  - id: install
+    title: 建 .venv、装依赖、生成 secrets.toml
+    run: |
+      powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
+      "EXIT=$LASTEXITCODE"
+    expect: "EXIT=0"
+    on_fail: "看 install.ps1 的输出：Python 找不到 / 依赖网络失败 / 执行策略拦截；按 AGENTS.md S1 处理。"
+    timeout_s: 900
+
+  - id: secrets-file
+    title: 确认 secrets.toml 已生成（密钥由人填，不打印）
+    run: |
+      if (Test-Path .\secrets.toml) { "OK: secrets.toml exists" } else { "FAIL: secrets.toml missing" }
+    expect: "OK: secrets.toml exists"
+    on_fail: "复制 config\\config.example.toml 为 secrets.toml；不要提交它。"
+    timeout_s: 10
+
+  - id: check-env
+    title: 环境体检（允许 SKIP，不允许 FAIL）
+    run: |
+      .\.venv\Scripts\python.exe scripts\check_env.py
+      "EXIT=$LASTEXITCODE"
+    expect: "FAIL 0"
+    on_fail: "按 check_env 的 FAIL 行修；不要删检查项绕过。缺密钥是 SKIP，不算失败。"
+    timeout_s: 180
+
+  - id: offline-tests
+    title: 纯离线单元测试
+    run: |
+      .\.venv\Scripts\python.exe -m pytest tests -q
+      "EXIT=$LASTEXITCODE"
+    expect: "passed"
+    on_fail: "确认用的是 .venv；pytest 未装就重跑 install.ps1；读失败用例的 traceback。"
+    timeout_s: 180
+
+  - id: cli-help
+    title: 入口参数可加载
+    run: |
+      .\.venv\Scripts\python.exe bot\chat_daemon.py --help
+      "EXIT=$LASTEXITCODE"
+    expect: "--no-kill-previous"
+    on_fail: "导入链断了：检查是否用 .venv、依赖是否装全、bot 目录是否完整；不要改代码绕过。"
+    timeout_s: 30
+
+  - id: no-key-danmaku-connect
+    title: 无密钥冒烟：--voice off 连上弹幕房间
+    run: |
+      New-Item -ItemType Directory -Force tmp | Out-Null
+      $p = Start-Process -FilePath ".\.venv\Scripts\python.exe" `
+        -ArgumentList "bot\chat_daemon.py","--voice","off" `
+        -RedirectStandardOutput "tmp\sop_chat.out" -RedirectStandardError "tmp\sop_chat.err" `
+        -PassThru -WindowStyle Hidden
+      Start-Sleep -Seconds 20
+      $hit = Select-String -Path "tmp\sop_chat.out","tmp\sop_chat.err" -Pattern "已连上房间" -Quiet
+      Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+      if ($hit) { "OK: connected (已连上房间)" }
+      else { "FAIL: not connected"; Get-Content "tmp\sop_chat.err" -Tail 20 -ErrorAction SilentlyContinue }
+    expect: "OK: connected"
+    on_fail: "网络/防火墙/代理/房间号；先 Test-NetConnection api.live.bilibili.com -Port 443。只有「第 N 次连接没成功」不算通过。"
+    timeout_s: 60
+
+  - id: avatar-service
+    title: 起形象静态服务并确认 8791 可访问
+    run: |
+      New-Item -ItemType Directory -Force tmp | Out-Null
+      $p = Start-Process -FilePath ".\.venv\Scripts\python.exe" -ArgumentList "avatar\serve.py" `
+        -RedirectStandardOutput "tmp\sop_avatar.out" -RedirectStandardError "tmp\sop_avatar.err" `
+        -PassThru -WindowStyle Hidden
+      Start-Sleep -Seconds 3
+      $ok = (Test-NetConnection 127.0.0.1 -Port 8791 -WarningAction SilentlyContinue).TcpTestSucceeded
+      if ($ok) { "OK: 8791 listening" }
+      else { "FAIL: 8791 not listening"; Get-Content "tmp\sop_avatar.err" -Tail 20 -ErrorAction SilentlyContinue }
+    expect: "OK: 8791 listening"
+    on_fail: "端口被占：netstat -ano | findstr :8791，结束旧 python 或设 LIVE2D_PORT 换端口；页面端口同步改。"
+    timeout_s: 30
+
+  - id: avatar-demo
+    title: 写 state.json 验证形象驱动链路（嘴/气泡）
+    run: |
+      .\.venv\Scripts\python.exe avatar\demo_say.py --hold 1 "部署冒烟"
+      Start-Sleep -Milliseconds 500
+      $s = Get-Content avatar\state.json -Raw | ConvertFrom-Json
+      if ($s.seq -gt 0) { "OK: seq=$($s.seq)" } else { "FAIL: state.json seq 未更新" }
+    expect: "OK: seq="
+    on_fail: "页面 URL 要带 ?bridge=1；检查 avatar/state.json 是否可写；正式直播不要和 bot 同时跑 demo_say。"
+    timeout_s: 60
+
+  - id: tts-dry-run
+    title: 豆包 TTS 请求体干跑（不需要密钥、不联网）
+    run: |
+      .\.venv\Scripts\python.exe tools\make_doubao_demo.py --text "关注肥鱼喵，关注肥鱼谢谢喵" --out tmp\tts_check.mp3 --dry-run
+      "EXIT=$LASTEXITCODE"
+    expect: "DRY-RUN"
+    on_fail: "确认 tools\\make_doubao_demo.py 存在、用的是 .venv；读 --help。"
+    timeout_s: 30
+
+  - id: secret-scan
+    title: 扫描真实密钥（只报文件，不打印值）
+    run: |
+      $files = Get-ChildItem -Recurse -File -Include *.py,*.md,*.json,*.toml,*.yaml,*.yml,*.ps1 |
+        Where-Object { $_.FullName -notmatch '\\(tmp|\.venv|avatar\\model)\\' }
+      $hits = @($files | Select-String -Pattern 'sk-[A-Za-z0-9]{20,}' -ErrorAction SilentlyContinue)
+      $sess = @($files | Select-String -Pattern 'sessdata\s*=\s*"[A-Za-z0-9%]{16,}"' -ErrorAction SilentlyContinue)
+      $paths = @($hits | ForEach-Object { $_.Path }) + @($sess | ForEach-Object { $_.Path })
+      $paths = @($paths | Select-Object -Unique)
+      if ($paths.Count -eq 0) { "OK: no real secrets" }
+      else { "FAIL: possible secrets in " + ($paths -join ", ") }
+    expect: "OK: no real secrets"
+    on_fail: "立即停止：不要把命中内容贴出来；确认真实密钥后轮换、从工作区移除、检查 git 历史，再报告。"
+    timeout_s: 60

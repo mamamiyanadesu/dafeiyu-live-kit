@@ -1,0 +1,14 @@
+{
+  "room": 11235120,
+  "voice": "doubao",
+  "voice_id": "S_xIJN9WRi2",
+  "resource_id": "seed-icl-2.0",
+  "model": "seed-tts-2.0-standard",
+  "audio_device": "",
+  "volume": 2.96,
+  "interval": 25.0,
+  "welcome_interval": 8.0,
+  "avatar": {
+    "model": "/avatar/model/WhaleMaid_v04/whale-maid-facial-v02.model3.json"
+  }
+}

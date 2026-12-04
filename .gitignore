@@ -1,0 +1,35 @@
+# ── 密钥 / 本地配置（绝对不要提交）─────────────────────────────
+secrets.toml
+bot/secrets.toml
+.env
+*.local.json
+bili_credential.json
+
+# ── 运行产物 ───────────────────────────────────────────────
+logs/
+bot/data/*.json
+bot/sts2/runtime/*.json
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# ── 系统垃圾 ───────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── 临时 ──────────────────────────────────────────────────
+tmp/
+tmp*/
+*.log
+# pip 在部分 Windows 环境会把临时目录建在当前目录（安装中断时残留）
+pip-*/
+pip-unpack-*/
+pip-build-*/
+pip-metadata-*/
+pip-ephem-*/
+pip-install-*/
+pip-target-*/
+pip-modern-*/
