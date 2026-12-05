@@ -7,7 +7,7 @@
 
 ![Live2D 形象](docs/images/live2d-demo.png)
 
-> 实拍：`DeepSeek-chan（大肥鱼）` 模型 + 嘴边字幕气泡。
+> 实拍：`DeepSeek-chan（大肥鱼）` 桌宠插件（Cubism 5 Native）——和直播时渲染一致。
 > 模型不随仓库分发，获取方式见 [docs/05-Live2D形象.md](docs/05-Live2D形象.md)。
 
 ## 形象渲染（重要）
