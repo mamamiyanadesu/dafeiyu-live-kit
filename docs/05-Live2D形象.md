@@ -1,11 +1,28 @@
 # 05 · Live2D 形象
 
-> 对应代码：`avatar/index.html`、`avatar/serve.py`、`avatar/demo_say.py`、`bot/avatar_bridge.py`
-> 对应模型：`avatar/model/DaFeiYu/大肥鱼.web.model3.json`（本地导入，**不随仓库分发**）
+> 默认代码：`bot/pet_bridge.py`、`bot/voice.py`、`scripts/run_avatar.ps1`
+> 默认渲染器：**大肥鱼桌宠插件（Cubism 5 Native）**
+> 旧网页方案：`avatar/index.html`、`avatar/serve.py`、`avatar/demo_say.py`、`bot/avatar_bridge.py`（只适合 Cubism 4）
 
 ![形象实拍](images/live2d-demo.png)
 
-## 0. 模型从哪来、为什么不带在仓库里
+## 0. 先选渲染方式（重要）
+
+大肥鱼模型是 **Cubism 5**。仓库原来的网页播放器（pixi + Cubism 4）**能加载，但脸部图层会叠在一起**
+（看起来像好几张脸叠着），不能用于直播。默认改用用户现在在用的 **大肥鱼桌宠插件**：
+
+```
+bot/voice.py  ── 每句 TTS 落成 logs/tts/*.wav ──▶  桌宠插件 /say  ──▶  出声 + 口型 + 表情 + 气泡
+                                                    │
+                                                    └── 透明窗口 ──▶ OBS 窗口/游戏采集
+```
+
+- 优点：Cubism 5 Native 渲染，和桌面上看到的一致；口型按 wav 音量；支持〔表情/动作〕。
+- 要求：本机装好 `大肥鱼插件`（`bin\FishPet.exe` + `api.json`），模型放在插件自己的 `model\`。
+- `config/live.json` 默认 `"avatar": {"renderer": "plugin"}`。
+- **网页播放器**只在 `renderer="web"` 且模型是 Cubism 4 时使用；大肥鱼不要走网页。
+
+## 0.1 模型从哪来、为什么不带在仓库里
 
 形象是 **DeepSeek-chan（大肥鱼）**：
 

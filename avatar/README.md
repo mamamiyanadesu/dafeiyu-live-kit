@@ -1,4 +1,9 @@
-# 大肥鱼（DeepSeek-chan）· Live2D 网页播放器
+# 大肥鱼（DeepSeek-chan）· Live2D 网页播放器（旧方案）
+
+> ⚠️ **只适合 Cubism 4 模型。** 大肥鱼是 Cubism 5，这个网页播放器（pixi + Cubism 4）能加载，
+> 但脸部图层会叠在一起，**不要用它直播大肥鱼**。默认直播形象请用 **大肥鱼桌宠插件**
+> （`config/live.json` 的 `avatar.renderer = "plugin"`，见仓库根 `docs/05-Live2D形象.md`）。
+> 下面的说明只在 `renderer="web"` 且换回 Cubism 4 模型时使用。
 
 把 **DeepSeek-chan（大肥鱼）** 这个 Live2D 模型接上**声音驱动口型 + 六种表情 + 待机动作 + 嘴边字幕气泡**，
 在浏览器里跑，OBS 可以直接把它当浏览器源。整个目录不依赖机器人进程，也不需要任何密钥。

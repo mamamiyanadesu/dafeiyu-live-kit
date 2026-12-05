@@ -132,6 +132,11 @@ def build_parser() -> argparse.ArgumentParser:
                     help="播放设备名或索引；留空用系统默认（OBS 一般填 VB-Cable）")
     ap.add_argument("--volume", type=float, default=float(live.get("volume") or 1.0),
                     help="TTS 音量增益（1.0=原始，直播默认 2.96）")
+    ap.add_argument("--renderer", default=str((live.get("avatar") or {}).get("renderer") or "plugin"),
+                    choices=["plugin", "web", "auto"],
+                    help="形象渲染：plugin=大肥鱼桌宠（默认），web=旧网页播放器，auto=优先插件")
+    ap.add_argument("--plugin-api", default=str((live.get("avatar") or {}).get("plugin_api") or ""),
+                    help="大肥鱼插件 api.json 路径；留空用 %%USERPROFILE%%\\大肥鱼插件\\api.json")
     ap.add_argument("--interval", type=float, default=float(live.get("interval") or 25.0),
                     help="普通弹幕回复最小间隔（秒）")
     ap.add_argument("--welcome-interval", type=float,
@@ -165,6 +170,8 @@ def main() -> int:
                 max_queue=6,
                 resource_id=str(live.get("resource_id") or ""),
                 model=str(live.get("model") or ""),
+                renderer=args.renderer,
+                plugin_api=args.plugin_api,
             )
         except Exception as e:  # noqa: BLE001
             print(f"[chat] TTS 初始化失败：{type(e).__name__}: {e}", flush=True)

@@ -22,6 +22,8 @@ import os
 import socket
 import sys
 import tempfile
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,6 +38,7 @@ REQUIRED_CODE = (
     "bot/voice_config.py",
     "bot/memory.py",
     "bot/avatar_bridge.py",
+    "bot/pet_bridge.py",
     "bot/requirements.txt",
     "config/live.json",
     "config/persona.md",
@@ -280,6 +283,40 @@ def check_secrets(rep: Report) -> dict:
 
 
 def check_avatar(rep: Report, live: dict) -> None:
+    avatar_cfg = live.get("avatar")
+    if not isinstance(avatar_cfg, dict):
+        avatar_cfg = {}
+    renderer = str(avatar_cfg.get("renderer") or "plugin").lower()
+
+    # 默认：大肥鱼桌宠插件（Cubism 5 Native）；网页播放器只作为旧方案。
+    if renderer in ("plugin", "auto"):
+        api_path = str(avatar_cfg.get("plugin_api") or "").strip()
+        if api_path:
+            api_file = Path(api_path)
+        else:
+            api_file = Path(os.environ.get("USERPROFILE") or str(Path.home())) / "大肥鱼插件" / "api.json"
+        if not api_file.exists():
+            rep.skip("桌宠插件", f"没找到 {api_file}；装大肥鱼桌宠插件，或把 config/live.json 的 avatar.renderer 改成 web")
+        else:
+            try:
+                api = json.loads(api_file.read_text(encoding="utf-8"))
+                url = str(api.get("url") or "").rstrip("/")
+                token = str(api.get("token") or "")
+                req = urllib.request.Request(
+                    url + "/call/get_state",
+                    data=b"{}",
+                    headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=3) as r:
+                    body = json.loads(r.read().decode("utf-8", "replace"))
+                text = (body.get("content") or [{}])[0].get("text") or "{}"
+                state = json.loads(text)
+                rep.ok("桌宠插件", f"{url} · 已连接（saying={state.get('saying')}）")
+            except Exception as e:  # noqa: BLE001
+                rep.fail("桌宠插件", f"api.json 在，但接口连不上：{type(e).__name__}: {e}（先运行 大肥鱼插件\\bin\\FishPet.exe）")
+        return
+
     avatar_dir = ROOT / "avatar"
     if not avatar_dir.is_dir():
         rep.skip("avatar 目录", "不存在（形象文件还没放进来，见 docs/05）")
@@ -294,10 +331,7 @@ def check_avatar(rep: Report, live: dict) -> None:
         except (OSError, ValueError):
             rep.warn("avatar/state.json", "内容不是合法 JSON（不影响，会被覆盖）")
 
-    model = ""
-    avatar_cfg = live.get("avatar")
-    if isinstance(avatar_cfg, dict):
-        model = str(avatar_cfg.get("model") or "")
+    model = str(avatar_cfg.get("model") or "")
     model_path = ROOT / model.lstrip("/") if model else None
     if model_path is None:
         rep.skip("Live2D 模型", "config/live.json 没给 avatar.model")

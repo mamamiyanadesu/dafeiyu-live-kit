@@ -29,6 +29,11 @@
 `scripts/import_model.ps1` 从作者发布页获取，放到本机 `avatar/model/DaFeiYu/` 后使用。
 模型文件已在 `.gitignore` 中排除，不会被提交。
 
+## 1.5 桌宠插件
+
+默认直播形象由 **大肥鱼桌宠插件**（https://github.com/Ssssshaiiko/WHALEL2D）渲染，本仓库不复制插件代码。
+插件按 **PolyForm Noncommercial 1.0.0** 开放，作者另外允许个人直播/录播/视频（含平台收益）；
+不得出售插件/改版、放进付费商品或收费安装。插件与模型不随本仓库分发，详见插件自己的 LICENSE/README。
 ## 2. 人设文本
 
 - `config/persona.md` 来自源工程的 `bot/live_persona.txt`，角色名「小鲸鱼」、自称「吾」等设定版权归**牛至的大肥鱼**。
@@ -69,3 +74,4 @@
 - 仓库内**不含任何真实密钥**：DeepSeek / 豆包 / MiniMax / B 站 `SESSDATA` 等一律只放在环境变量或本地 `secrets.toml`（已 gitignore）。
 - 示例配置里的 `sk-xxxxxxxx`、`S_xIJN9WRi2` 等均为占位符或作者账号下的示例值，不能直接使用。
 - 如果你认为本仓库的某份素材侵犯了你的权益，请通过仓库 Issue 联系，我们会核实并处理。
+

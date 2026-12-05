@@ -9,6 +9,8 @@
   "interval": 25.0,
   "welcome_interval": 8.0,
   "avatar": {
+    "renderer": "plugin",
+    "plugin_api": "",
     "model": "/avatar/model/DaFeiYu/大肥鱼.web.model3.json"
   }
 }

@@ -1,3 +1,5 @@
+# 注意：默认形象渲染器是 plugin（大肥鱼桌宠）。本文件里 avatar-service/avatar-demo 是旧 web 方案；
+# 插件模式的步骤见 AGENTS.md S5/S6：run_avatar.ps1 + 桌宠 /say，OBS 采集 FishPet 窗口。
 version: 1
 repo: dafeiyu-live-kit
 shell: powershell
@@ -158,3 +160,4 @@ steps:
     expect: "OK: no real secrets"
     on_fail: "立即停止：不要把命中内容贴出来；确认真实密钥后轮换、从工作区移除、检查 git 历史，再报告。"
     timeout_s: 60
+

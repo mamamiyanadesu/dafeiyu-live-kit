@@ -33,6 +33,7 @@ import re
 import sys
 import threading
 import time
+import wave
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
@@ -41,17 +42,27 @@ ROOT = Path(__file__).resolve().parent.parent
 
 MAX_UTTERANCE = 40  # 超过就截断，避免 TTS 卡住 / 单次请求过长
 
+# 插件模式：每句 TTS 落成一个 wav，交给桌宠插件播放/对口型。
+TTS_WAV_DIR = ROOT / "logs" / "tts"
+
 # 可选：控制台里的「直播音量」滑块写这个文件，这里每次开口前读一下，
 # 所以拖动滑块是实时生效的，不用重启聊天。文件不存在就沿用启动参数。
 VOLUME_FILE = ROOT / "bot" / "data" / "tts_volume.json"
 
-# 直播形象联动（可选）：把播放音量/表情/字幕写到 avatar/state.json。
-# 没装/没开页面时会静默失败，不影响 TTS。
+# 直播形象联动（可选）：
+#   · plugin：交给大肥鱼桌宠插件（Cubism 5 Native，默认）
+#   · web：写 avatar/state.json 给网页播放器（旧方案，仅适合 Cubism 4 模型）
 try:
     from avatar_bridge import AvatarBridge, rms_of_pcm16
 except Exception:  # noqa: BLE001
     AvatarBridge = None      # type: ignore[assignment]
     rms_of_pcm16 = None      # type: ignore[assignment]
+
+try:
+    from pet_bridge import PetBridge, EMOTION_CUES
+except Exception:  # noqa: BLE001
+    PetBridge = None         # type: ignore[assignment]
+    EMOTION_CUES = {}        # type: ignore[assignment]
 
 
 def log(msg: str, *args: object) -> None:
@@ -547,6 +558,8 @@ class Voice:
         resource_id: str = "",
         model: str = "",
         avatar=None,
+        renderer: str = "auto",
+        plugin_api: str = "",
         autostart: bool = True,
     ) -> None:
         from voice_config import load_provider_config
@@ -577,8 +590,28 @@ class Voice:
         self._speaking = False
         self._q = SpeechQueue(max_queue)
         self._stop = threading.Event()
-        # 直播形象口型/表情桥；AvatarBridge 不可用时为 None
-        self.avatar = avatar if avatar is not None else (AvatarBridge() if AvatarBridge is not None else None)
+        # 渲染目标：plugin = 大肥鱼桌宠（默认，Cubism 5 原生）；
+        #           web    = 旧网页播放器（只适合 Cubism 4 模型）
+        want = (renderer or "auto").strip().lower()
+        self.plugin = None
+        if want in ("auto", "plugin") and PetBridge is not None:
+            pb = PetBridge(plugin_api or None)
+            if pb.available and pb.ping():
+                self.plugin = pb
+                self.renderer = "plugin"
+            elif want == "plugin":
+                log("桌宠插件不可用，回退网页渲染：%s", pb.error or "未启动")
+                self.renderer = "web"
+            else:
+                self.renderer = "web"
+        else:
+            self.renderer = "web"
+        if self.renderer == "plugin":
+            self.avatar = None
+            log("形象渲染：大肥鱼桌宠插件（%s）", self.plugin.url if self.plugin else "")
+        else:
+            self.avatar = avatar if avatar is not None else (AvatarBridge() if AvatarBridge is not None else None)
+            log("形象渲染：网页播放器（旧方案）")
         self._worker = threading.Thread(target=self._run, daemon=True, name="voice-player")
         if autostart:
             self._worker.start()
@@ -599,10 +632,14 @@ class Voice:
             return
         if len(text) > MAX_UTTERANCE:
             text = _cut(text, MAX_UTTERANCE)
+        emotion = (emotion or "").strip()
+        if self.renderer == "plugin" and emotion:
+            # 把情绪换成插件身体说明里的表情词，跟台词一起交给 /say
+            text = (EMOTION_CUES.get(emotion, "") + text).strip()
         if not self._q.put(text, priority=priority):
             log("说话队列满了，丢掉一句：%s", text[:20])
             return
-        if emotion and self.avatar is not None:
+        if emotion and self.renderer != "plugin" and self.avatar is not None:
             try:
                 self.avatar.emotion(emotion)
             except Exception:  # noqa: BLE001
@@ -651,7 +688,51 @@ class Voice:
         if value > 0:
             self.volume = max(0.5, min(4.0, value))
 
+    def _speak_plugin(self, text: str) -> None:
+        """插件模式：整句 PCM 合成成 wav，交给桌宠插件播放 + 对口型。"""
+        self._speaking = True
+        self._reload_volume()
+        wait = self.min_interval - (time.monotonic() - self._last_req)
+        if wait > 0:
+            time.sleep(wait)
+        self._last_req = time.monotonic()
+        try:
+            pcm = bytearray()
+            for chunk in self.provider.synth(text):
+                if self._stop.is_set():
+                    break
+                pcm.extend(self._apply_volume(chunk))
+            if not pcm:
+                log("插件模式：TTS 没有返回音频")
+                return
+            wav_path = self._write_wav(bytes(pcm))
+            ok = self.plugin.say(text, wav_path, emotion="")
+            if not ok:
+                log("插件没有说话：%s", text[:20])
+            self.last_end = time.time()
+        finally:
+            self._speaking = False
+
+    def _write_wav(self, pcm: bytes) -> Path:
+        TTS_WAV_DIR.mkdir(parents=True, exist_ok=True)
+        path = TTS_WAV_DIR / f"tts-{int(time.time() * 1000)}-{threading.get_ident()}.wav"
+        with wave.open(str(path), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(self.sample_rate)
+            w.writeframes(pcm)
+        # 只留最近 200 句，避免日志目录无限长
+        try:
+            files = sorted(TTS_WAV_DIR.glob("tts-*.wav"), key=lambda p: p.stat().st_mtime)
+            for old in files[:-200]:
+                old.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return path
+
     def _speak(self, text: str) -> None:
+        if self.renderer == "plugin" and self.plugin is not None:
+            return self._speak_plugin(text)
         import sounddevice as sd
 
         self._speaking = True
@@ -714,6 +795,8 @@ class Voice:
                 self.avatar.silence()
             except Exception:  # noqa: BLE001
                 pass
+        if self.plugin is not None:
+            self.plugin.close()
         self._q.close()
         if self._worker.is_alive():
             self._worker.join(timeout=3)

@@ -14,7 +14,7 @@
 
 1. 在仓库根跑通 `scripts/install.ps1`，生成 `.venv` 和 `secrets.toml`；
 2. 填好密钥后，`scripts/check_env.py` **没有 FAIL**（SKIP 可以）；
-3. 形象页能看到 `DeepSeek-chan（大肥鱼）`，`demo_say.py` 能让嘴动 + 出气泡；
+3. 桌宠插件能渲染 `DeepSeek-chan（大肥鱼）`，bot 的 TTS 能让它出声、嘴动、出气泡；
 4. `chat_daemon.py` 能连上房间 **11235120**，收到弹幕、生成回复、出声；
 5. OBS 能采到透明形象与 TTS 声音，画面有常驻 AI 标识。
 
@@ -285,62 +285,56 @@ $env:DOUBAO_API_KEY   = "..."
 
 ---
 
-### S5 · 起形象页
+### S5 · 启动桌宠形象（默认）
 
-**目的**：先让页面独立跑起来，确认模型/服务/浏览器没问题，再让 bot 驱动。
+**目的**：确认桌宠插件在跑、接口能连；直播形象由它渲染，不用网页播放器。
 
 ```powershell
-# 窗口 A（别关）
+# 启动/连接桌宠（没有黑窗口；已开则直接复用）
 .\scripts\run_avatar.ps1
-```
-
-浏览器打开：
-
-```
-http://127.0.0.1:8791/avatar/index.html?bridge=1
 ```
 
 **预期**：
 
-- 终端打印 `[avatar] 服务目录: ...` 和页面地址；
-- 浏览器看到 **DeepSeek-chan（大肥鱼）**，待机有呼吸/轻微摆动；
-- 背景透明（深色背景下不出现大白底）。
+- 打印 `[形象] 渲染方式：大肥鱼桌宠插件（Cubism 5）` 和 `[OK] 接口：...api.json`；
+- 桌面上出现大肥鱼；任务栏有 `FishPet.exe`；
+- `C:\Users\<你>\大肥鱼插件\api.json` 存在。
 
 **失败分支**：
 
 | 现象 | 处理 |
 |---|---|
-| `端口 8791 起不来` | 已有旧服务：`netstat -ano | findstr :8791` 找 PID，确认是旧的 python 后 `taskkill /PID <PID> /F`；或 `$env:LIVE2D_PORT="8792"` 换端口（页面端口同步改） |
-| 页面「模型加载失败」/白屏 | 不要双击 `index.html`；必须通过 `serve.py` 的 HTTP；确认 S1.5 已经导入模型 |
-| 模型 404 | 确认 `avatar/model/DaFeiYu/大肥鱼.web.model3.json`、`大肥鱼.moc3`、`大肥鱼.4096/texture_*.png` 和 `avatar/vendor/*.js` 存在；缺模型回 S1.5 |
-| 有模型但没表情按钮 | web model3 没生成：跑 `tools\make_web_model.py`（或重新跑 S1.5 的导入脚本） |
-| 改了代码没变化 | `Ctrl+Shift+R` 强刷 |
+| 没找到 `FishPet.exe` | 先按插件自己的 `AGENTS.md` 安装/编译；模型放插件 `model\`（来源 BV1KmxY66EZ3） |
+| 没找到 `api.json` | 桌宠没启动成功；手动运行 `大肥鱼插件\bin\FishPet.exe`，再重试 |
+| 接口连不上 | 检查 `api.json` 的 url/token；重启桌宠 |
+| `avatar.renderer` 是 `web` | 默认应为 `plugin`；改 `config/live.json` 的 `avatar.renderer` 为 `"plugin"` |
+| 想用旧网页播放器 | 仅适合 Cubism 4 模型；大肥鱼是 Cubism 5，会把脸部图层叠在一起，**不要用** |
+
+> 模型文件不随仓库分发，也不在 `avatar/model/` 里给插件用——插件用自己的 `model\` 目录。
 
 ---
 
 ### S6 · 验证形象驱动（不接 bot）
 
-**目的**：确认「写 `state.json` → 页面张嘴 + 气泡」这条链路通，不需要任何密钥。
+**目的**：确认「bot → `/say` → 出声/口型/气泡」这条链路通。插件接口测试不需要密钥。
 
 ```powershell
-# 窗口 B
-.\.venv\Scripts\python.exe avatar\demo_say.py "这波吾赌它不敢过来。"
+$api = Get-Content "$env:USERPROFILE\大肥鱼插件\api.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+$h = @{ Authorization = "Bearer $($api.token)" }
+$body = @{ text = '〔歪头〕形象联动测试。' } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri "$($api.url)/say" -Headers $h -ContentType 'application/json' -Body $body
 ```
 
-**预期**：
-
-- 命令行打印 `[demo] 说：...`；
-- 浏览器里的模型嘴在动，嘴边出现这句话的气泡，约几秒后收起；
-- `avatar/state.json` 的 `text` / `level` / `seq` 在变。
+**预期**：桌宠开始说话（气泡 + 口型/歪头）；大约几秒后结束。
 
 **失败分支**：
 
 | 现象 | 处理 |
 |---|---|
-| 嘴不动 | 页面 URL 少了 `?bridge=1`；或 `state.json` 没更新 |
-| 有嘴动没气泡 | `state.json` 的 `text` 空；看 `demo_say.py` 是否报写文件失败 |
-| 报错写不了 `state.json` | 目录权限/文件被占用；确认 `avatar/` 可写 |
-| 和 bot 同时跑导致抖动 | 正常；正式直播只留 bot，不要同时跑 `demo_say.py` |
+| 401/403 | `api.json` 的 token 过期/不对；重启桌宠刷新 |
+| 200 但没反应 | 桌宠被全屏程序隐藏；关掉全屏/游戏再试 |
+| 想验证 TTS + 形象 | 跑 S8，发一条弹幕，听声音 + 看嘴 |
+| 旧网页播放器 | 只在 `avatar.renderer="web"` 时用 `avatar/demo_say.py`，大肥鱼模型不要走这条路 |
 
 ---
 
@@ -426,27 +420,27 @@ http://127.0.0.1:8791/avatar/index.html?bridge=1
 
 **目的**：把形象和声音送进直播间，并挂上 AI 标识。
 
-1. 先确认 S8 的页面能正常显示；
-2. OBS → 来源 → **浏览器**：
-   - URL：`http://127.0.0.1:8791/avatar/index.html?obs=1&bridge=1`
-   - 宽 720 / 高 900，帧率 30，勾「关闭源时关闭页面」；
-3. 音频：bot 输出到 `CABLE Input`，OBS 加「音频输入采集」选 `CABLE Output`（或应用程序音频采集）；
+1. 先确认 S8 里桌宠在说话、嘴在动；
+2. OBS → 来源 → **窗口采集**（或游戏采集）→ 选 `FishPet.exe`：
+   - 勾选「允许透明」；如果黑底，换游戏采集 / 换采集方式；
+   - 位置和大小在 OBS 里调，不要改桌宠窗口的缩放；
+3. 音频：OBS 加「应用程序音频采集」，进程选 `FishPet.exe`（插件自己播放 TTS）；
 4. 最上层加文字源：`AI 虚拟主播 · 内容由 AI 生成`；
 5. B 站先点「开始直播」拿 rtmp + 直播码，OBS 服务选「自定义」；
 6. 码率 4500 kbps 起、音频 ≥256 kbps、关键帧 2 秒。
 
 **预期**：
 
-- OBS 预览里形象背景透明、叠在游戏/桌面上；
-- 混音器 TTS 轨有电平；
+- OBS 预览里桌宠背景透明、叠在游戏/桌面上；
+- 混音器里有 FishPet 的电平；
 - 试录 30 秒回放：音画同步、AI 标识全程可见。
 
 **失败分支**：
 
 | 现象 | 处理 |
 |---|---|
-| 背景黑 | 来源类型不是「浏览器」；或页面没 `?obs=1` |
-| OBS 没 TTS 电平 | bot 输出设备不是 `CABLE Input`；OBS 采集设备不是 `CABLE Output` |
+| 背景黑 | 窗口采集不支持透明 → 换游戏采集并勾「允许透明」；或换 VTube Studio/Spout |
+| OBS 没 TTS 电平 | 应用程序音频没选 `FishPet.exe`；或插件声音被系统静音 |
 | 观众听不到 | 混音器静音/音轨没勾/推流音频没启用 |
 | 推流失败 | 直播码过期；B 站没点开始直播；服务没选「自定义」 |
 | 被警告挂机 | 画面长时间不动/无互动；立刻恢复真人值守与互动 |
@@ -459,7 +453,7 @@ http://127.0.0.1:8791/avatar/index.html?bridge=1
 
 1. 聊天进程 `Ctrl+C`（保存 `bot/data/danmaku_memory.json`，闭嘴）；
 2. OBS 停止推流；
-3. 关形象服务窗口；
+3. 桌宠可以留着，也可以退出；下次 `run_avatar.ps1` 会再拉起；
 4. 检查没有残留 python 进程：
 
    ```powershell
@@ -480,10 +474,10 @@ http://127.0.0.1:8791/avatar/index.html?bridge=1
 | 欢迎语 | 让另一个账号进直播间 | 日志 `[进房] 昵称` + `[弹幕] 欢迎...`；结尾「关注肥鱼喵，关注肥鱼谢谢喵」 |
 | 欢迎兜底 | 临时把 `DEEPSEEK_API_KEY` 改错/删掉重启 | 日志「欢迎语生成失败（用固定模板兜底）」，但仍有声音 |
 | TTS | `tools/make_doubao_demo.py` | `HTTP=200`、`BYTES>0`、播放有声 |
-| 形象/口型 | `avatar/demo_say.py "..."` | `state.json` 在变，页面嘴动 + 气泡 |
+| 形象/口型 | `run_avatar.ps1` + S6 的 `/say` | 桌宠出声、嘴动、气泡；插件接口 200 |
 | DeepSeek | 发一条弹幕 | 日志 `[弹幕] 回 @...：...`，1~3 秒内 |
-| OBS 声音 | 混音器 | TTS 轨有电平、不削顶 |
-| OBS 画面 | 预览 | 透明形象、720×900、AI 标识常驻 |
+| OBS 声音 | 混音器 | FishPet 有电平、不削顶 |
+| OBS 画面 | 预览 | 透明桌宠、位置合适、AI 标识常驻 |
 | 合规 | 人工 | 画面/标题/简介三处 AI 标识；有人在值守 |
 
 > 「看到了」不算证据。把关键日志行、命令退出码、截图路径记到交付说明里。
@@ -598,10 +592,10 @@ notepad config\persona.md
 
 ### 形象
 
-- [ ] S1.5 已导入模型：`avatar/model/DaFeiYu/大肥鱼.web.model3.json` 存在
-- [ ] `run_avatar.ps1` 起服务；页面能看到 DeepSeek-chan（大肥鱼）
-- [ ] `avatar/demo_say.py "..."` 嘴动 + 气泡 + `state.json` 更新
-- [ ] OBS 浏览器源 `?obs=1&bridge=1`，720×900，透明
+- [ ] 桌宠插件在跑：`%USERPROFILE%\大肥鱼插件\api.json` 存在，`/call/get_state` 200
+- [ ] `run_avatar.ps1` 能连上桌宠；桌面能看到 DeepSeek-chan（大肥鱼）
+- [ ] S6 的 `/say` 能让桌宠出声/嘴动/气泡（或 S8 发弹幕验证）
+- [ ] OBS 采集 FishPet 窗口，勾选允许透明；位置/大小调好
 
 ### TTS/聊天
 
